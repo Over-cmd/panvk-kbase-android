@@ -1,7 +1,15 @@
+From: abhay-byte <abhay02delhi@gmail.com>
+Date: 2026-10-16
+Subject: [PATCH jm-v7 003] panvk/kbase: skip JIT_INIT and pre-commit 1 MiB on Bifrost JM
+
+---
+ src/panfrost/lib/kmod/kbase_kmod.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
 diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
 --- a/src/panfrost/lib/kmod/kbase_kmod.c
 +++ b/src/panfrost/lib/kmod/kbase_kmod.c
-@@ -628,9 +628,21 @@ kbase_kmod_dev_create(int fd, uint32_t flags,
+@@ -657,9 +657,21 @@ kbase_kmod_dev_create(int fd, uint32_t flags,
     struct kbase_ioctl_mem_jit_init jit_init = {
        .va_pages = 1ull << 25,
        .max_allocations = 255,
@@ -24,7 +32,7 @@ diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_km
        mesa_logw("kbase: KBASE_IOCTL_MEM_JIT_INIT failed: %s "
                  "(tiler heap creation will not work)", strerror(errno));
     }
-@@ -807,6 +819,16 @@ kbase_kmod_bo_alloc(struct pan_kmod_dev *dev,
+@@ -993,6 +1005,16 @@ kbase_kmod_bo_alloc(struct pan_kmod_dev *dev,
     if (kmod_flags & PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT) {
        /* Growable region: nothing committed up-front, grown in 2 MB
         * increments on GPU page fault (matches panfork's heap setup). */
