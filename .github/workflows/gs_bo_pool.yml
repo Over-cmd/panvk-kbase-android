@@ -1,0 +1,49 @@
+name: Diagnostico gs_bo_pool
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bajar Mesa
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "ci"
+          ./scripts/fetch-mesa.sh
+
+      - name: Añadir jm-v7 y aplicar la serie
+        run: |
+          sed -i 's/SERIES="\$SERIES jm-v9"/SERIES="$SERIES jm-v9 jm-v7"/' scripts/apply-patches.sh
+          ./scripts/apply-patches.sh --profile g615-v11-csf
+
+      - name: Buscar gs_bo_pool
+        run: |
+          mkdir -p diag
+          {
+            echo "### patches que mencionan gs_bo_pool"
+            grep -rl "gs_bo_pool" patches || true
+            echo
+            echo "### lineas por patch"
+            grep -rn "gs_bo_pool" patches | cut -c1-220 || true
+            echo
+            echo "### uso en el arbol parcheado"
+            grep -rn "gs_bo_pool" work/mesa/src/panfrost | cut -c1-220 || true
+            echo
+            echo "### otros pools en panvk_cmd_pool.h"
+            grep -n "bo_pool" work/mesa/src/panfrost/vulkan/panvk_cmd_pool.h || true
+            echo
+            echo "### panvk_cmd_pool.c: init/finish/trim de pools"
+            grep -n "bo_pool" work/mesa/src/panfrost/vulkan/panvk_cmd_pool.c || true
+          } | tee diag/gs_bo_pool.txt
+          cp work/mesa/src/panfrost/vulkan/panvk_cmd_pool.c work/mesa/src/panfrost/vulkan/panvk_cmd_pool.h diag/
+          sed -n 130,175p work/mesa/src/panfrost/vulkan/panvk_cmd_pool.c
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-gs-bo-pool
+          path: diag/
