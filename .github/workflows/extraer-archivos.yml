@@ -3,63 +3,54 @@ name: Extraer archivos parcheados (jm-v9)
 on:
   workflow_dispatch:
     inputs:
-      repo:
-        description: "Repo con los parches"
-        default: "abhay-byte/panvk-kbase-android"
       ref:
-        description: "Rama o tag del repo de parches (ej: main o panvk-kbase-v0.1.0-rc3)"
+        description: "Rama o tag del repo de parches"
         default: "panvk-kbase-v0.1.0-rc3"
+      profile:
+        description: "Perfil (mira la lista en el paso Info; probar g57-v9-jm)"
+        default: "g57-v9-jm"
 
 jobs:
   extraer:
     runs-on: ubuntu-latest
     steps:
-      - name: Bajar el repo de parches
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          repository: ${{ inputs.repo }}
+          repository: abhay-byte/panvk-kbase-android
           ref: ${{ inputs.ref }}
-          path: parches
 
-      - name: Bajar Mesa en el commit fijado
+      - name: Info (perfiles, carpetas y scripts)
         run: |
-          set -e
-          SHA=5a07217f034b3e50d8c7c7794f97a2df1742613b
-          # si sources.lock trae otro commit de Mesa, avisar
-          grep -n "5a07217f" parches/sources.lock || echo "AVISO: revisa sources.lock, el commit puede ser otro"
-          git clone --filter=blob:none --no-checkout https://github.com/mesa3d/mesa.git mesa \
-            || git clone --filter=blob:none --no-checkout https://gitlab.freedesktop.org/mesa/mesa.git mesa
-          cd mesa
-          git checkout -q $SHA
-          git config user.email "ci@example.com"
-          git config user.name "ci"
+          echo "### profiles"; ls profiles
+          echo "### patches"; ls patches
+          echo "### scripts"; ls scripts
+          echo "### sources.lock"; cat sources.lock
+          echo "### perfil elegido"; cat profiles/${{ inputs.profile }}.json || true
+          echo "### apply-patches.sh"; sed -n 1,120p scripts/apply-patches.sh
+          echo "### fetch-mesa.sh"; sed -n 1,80p scripts/fetch-mesa.sh
 
-      - name: Mostrar carpetas de parches
-        run: ls -R parches/patches | head -80
-
-      - name: Aplicar csf-v11 y jm-v9 en orden
+      - name: Bajar Mesa (script del repo)
         run: |
-          set -e
-          cd mesa
-          for dir in csf-v11 jm-v9; do
-            d="$GITHUB_WORKSPACE/parches/patches/$dir"
-            [ -d "$d" ] || { echo "No existe $d"; continue; }
-            for p in $(ls "$d"/*.patch | sort); do
-              echo "== $p"
-              git apply --whitespace=nowarn "$p" || git apply --3way --whitespace=nowarn "$p"
-              git add -A
-            done
+          git config --global user.email "ci@example.com"
+          git config --global user.name "ci"
+          ./scripts/fetch-mesa.sh
+
+      - name: Aplicar parches (script del repo)
+        run: ./scripts/apply-patches.sh --profile ${{ inputs.profile }}
+
+      - name: Reunir los archivos
+        if: always()
+        run: |
+          mkdir -p salida
+          for f in kbase_kmod.c panvk_physical_device.c pan_model.c; do
+            p=$(find . -path ./salida -prune -o -name "$f" -path "*src/panfrost*" -print | head -1)
+            echo "$f -> $p"
+            [ -n "$p" ] && cp "$p" salida/
           done
+          ls -la salida
 
-      - name: Guardar los 2 archivos (estado jm-v9)
-        run: |
-          mkdir -p salida/jm-v9
-          cp mesa/src/panfrost/lib/kmod/kbase_kmod.c salida/jm-v9/
-          cp mesa/src/panfrost/vulkan/panvk_physical_device.c salida/jm-v9/
-          cp mesa/src/panfrost/model/pan_model.c salida/jm-v9/
-
-      - name: Subir artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: archivos-jm-v9
-          path: salida/jm-v9/
+          name: archivos-${{ inputs.profile }}
+          path: salida/
