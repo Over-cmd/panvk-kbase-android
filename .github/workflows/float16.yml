@@ -1,0 +1,42 @@
+name: Diagnostico features 8bit/16bit/float16
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bajar Mesa
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "ci"
+          ./scripts/fetch-mesa.sh
+
+      - name: Aplicar la serie con jm-v7
+        run: |
+          sed -i 's/SERIES="\$SERIES jm-v9"/SERIES="$SERIES jm-v9 jm-v7"/' scripts/apply-patches.sh
+          ./scripts/apply-patches.sh --profile g615-v11-csf
+
+      - name: Ver como declara panvk estas features
+        run: |
+          mkdir -p diag
+          f=work/mesa/src/panfrost/vulkan/panvk_vX_physical_device.c
+          {
+            echo "### features 8/16 bit y float16/int8"
+            grep -n -B1 -A1 "storageBuffer8BitAccess\|uniformAndStorageBuffer8BitAccess\|storagePushConstant8\|storageBuffer16BitAccess\|uniformAndStorageBuffer16BitAccess\|storagePushConstant16\|shaderFloat16\|shaderInt8\|shaderInt16" "$f" | cut -c1-200 || true
+            echo
+            echo "### extensiones KHR_8bit_storage / 16bit_storage / shader_float16_int8"
+            grep -n "KHR_8bit_storage\|KHR_16bit_storage\|KHR_shader_float16_int8" "$f" | cut -c1-200 || true
+            echo
+            echo "### transformFeedback y depthBounds"
+            grep -n "transformFeedback\|depthBounds\|EXT_transform_feedback" "$f" | cut -c1-200 || true
+          } | tee diag/features.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-features
+          path: diag/
