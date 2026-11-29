@@ -1,0 +1,49 @@
+name: Diagnostico FEATURE_NOT_PRESENT (placed map)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bajar Mesa
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "ci"
+          ./scripts/fetch-mesa.sh
+
+      - name: Aplicar la serie con jm-v7
+        run: |
+          sed -i 's/SERIES="\$SERIES jm-v9"/SERIES="$SERIES jm-v9 jm-v7"/' scripts/apply-patches.sh
+          ./scripts/apply-patches.sh --profile g615-v11-csf
+
+      - name: Buscar quien devuelve FEATURE_NOT_PRESENT y usa placed map
+        run: |
+          mkdir -p diag
+          P=work/mesa/src/panfrost
+          {
+            echo "### FEATURE_NOT_PRESENT en panfrost"
+            grep -rn "FEATURE_NOT_PRESENT" $P | cut -c1-220 || true
+            echo
+            echo "### memoryMapPlaced / mapMemoryPlaced en panfrost"
+            grep -rn "memoryMapPlaced\|mapMemoryPlaced\|MapMemoryPlaced\|memoryUnmapReserve\|map_memory_placed" $P | cut -c1-220 || true
+            echo
+            echo "### usos de kbase_kmod_supports_dmabuf / dma_heap en vulkan"
+            grep -rn "supports_dmabuf\|dma_heap\|dmabuf_heap\|use_dma" $P/vulkan | cut -c1-220 || true
+            echo
+            echo "### patches que mencionan placed"
+            grep -rln "memoryMapPlaced\|map_memory_placed" patches | sort || true
+          } | tee diag/placed.txt
+          # contexto de los sitios que devuelven FEATURE_NOT_PRESENT
+          for f in $(grep -rl "FEATURE_NOT_PRESENT" $P/vulkan | head -5); do
+            echo "=== $f"; grep -n -B6 -A3 "FEATURE_NOT_PRESENT" "$f" | cut -c1-200 | tee -a diag/placed.txt
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-placed-map
+          path: diag/
