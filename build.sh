@@ -6,7 +6,7 @@ ROOT_DIR="${SCRIPT_DIR}"
 
 PROFILE="${PROFILE:-g52-v7-jm}"
 LLVM_VER="${LLVM_VER:-21}"
-ANDROID_API="${ANDROID_API:-28}"
+ANDROID_API="${ANDROID_API:-30}"
 
 export CC="clang-${LLVM_VER}"
 export CXX="clang++-${LLVM_VER}"
@@ -254,13 +254,6 @@ fi
 ./scripts/fetch-mesa.sh
 ./scripts/apply-patches.sh --profile "${PROFILE}"
 if ! ./scripts/build-android.sh --profile "${PROFILE}" --api "${ANDROID_API}"; then
-  echo "=== Diagnóstico os_misc / os_sysinfo / u_detect_os / src/util ==="
-  sed -n '375,415p' "${ROOT_DIR}/work/mesa/src/util/os_misc.c" || true
-  sed -n '475,515p' "${ROOT_DIR}/work/mesa/src/util/os_sysinfo.c" || true
-  sed -n '1,120p' "${ROOT_DIR}/work/mesa/src/util/u_detect_os.h" || true
-  git -C "${ROOT_DIR}/work/mesa" diff src/util/ || true
-  echo "=== Contenido de build/android-bionic.cross.ini ==="
-  cat "${ROOT_DIR}/build/android-bionic.cross.ini" 2>/dev/null || true
   echo "=== Últimas 60 líneas de build/android-bionic.log ==="
   tail -n 60 "${ROOT_DIR}/build/android-bionic.log" 2>/dev/null || true
   echo "=== Errores filtrados en build/android-bionic.log ==="
