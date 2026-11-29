@@ -6,9 +6,6 @@ on:
       ref:
         description: "Rama o tag del repo de parches"
         default: "panvk-kbase-v0.1.0-rc3"
-      profile:
-        description: "Perfil, o auto para elegir el que lleve csf-v11 y jm-v9"
-        default: "auto"
 
 jobs:
   extraer:
@@ -19,35 +16,33 @@ jobs:
           repository: abhay-byte/panvk-kbase-android
           ref: ${{ inputs.ref }}
 
-      - name: Elegir perfil
-        id: perfil
+      - name: Info (copiame esta salida si algo falla)
         run: |
-          echo "### perfiles y sus series"
-          for f in profiles/*.json; do
-            echo "--- $f"; grep -n -i "series\|csf-v11\|jm-v9\|jm-v7" "$f" || true
-          done
-          P="${{ inputs.profile }}"
-          if [ "$P" = "auto" ]; then
-            P=""
-            for f in profiles/*.json; do
-              if grep -q "csf-v11" "$f" && grep -q "jm-v9" "$f"; then
-                P=$(basename "$f" .json); break
-              fi
-            done
-          fi
-          echo "Perfil elegido: '$P'"
-          [ -n "$P" ] || { echo "Ningun perfil lleva csf-v11 y jm-v9 a la vez: pasame la lista de arriba"; exit 1; }
-          echo "p=$P" >> "$GITHUB_OUTPUT"
-          echo "### carpetas de patches"; ls patches
+          echo "### scripts"; ls scripts
+          echo "### patches"; ls patches
+          for f in profiles/*.json; do echo "--- $f"; cat "$f"; done
+          echo "### apply-patches.sh"; cat scripts/apply-patches.sh
+          echo "### buscar universal"; grep -rIl -i "universal" scripts docs .github 2>/dev/null | head -20
 
-      - name: Bajar Mesa (script del repo)
+      - name: Bajar Mesa
         run: |
           git config --global user.email "ci@example.com"
           git config --global user.name "ci"
           ./scripts/fetch-mesa.sh
 
-      - name: Aplicar parches (script del repo)
-        run: ./scripts/apply-patches.sh --profile ${{ steps.perfil.outputs.p }}
+      - name: Aplicar perfil CSF (series base + csf-v11)
+        run: ./scripts/apply-patches.sh --profile g615-v11-csf
+
+      - name: Aplicar jm-v9 001-030 encima
+        continue-on-error: true
+        run: |
+          MESA=$(dirname "$(find . -name kbase_kmod.c -path '*src/panfrost/lib/kmod*' | head -1)")/../../../..
+          MESA=$(cd "$MESA" && pwd); echo "Mesa en $MESA"
+          cd "$MESA"
+          for p in $(ls "$GITHUB_WORKSPACE"/patches/jm-v9/*.patch | sort); do
+            echo "== $(basename $p)"
+            git apply --whitespace=nowarn "$p" || { echo "FALLA $p"; exit 1; }
+          done
 
       - name: Reunir los archivos
         if: always()
@@ -63,5 +58,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: archivos-${{ steps.perfil.outputs.p }}
+          name: archivos-csf-mas-jm-v9
           path: salida/
