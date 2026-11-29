@@ -89,9 +89,29 @@ jobs:
       - name: Fetch pinned Mesa
         run: ./scripts/fetch-mesa.sh
 
-      - name: Apply PanVK G52 patches
-        # Ajusta el perfil según los nombres soportados por ./scripts/apply-patches.sh en tu repo (ej. g52-v7-jm o bifrost)
-        run: ./scripts/apply-patches.sh --profile g52-v7-jm
+      # El perfil g52-v7-jm NO incluye csf-v11 ni jm-v9, y los parches jm-v7 001-005
+      # están hechos sobre la base universal (csf-v11 + jm-v9). Por eso se usa el
+      # perfil universal g615-v11-csf (que ya aplica csf-v11 + jm-v9) y se añade
+      # jm-v7 al final de la serie.
+      - name: Add jm-v7 to the universal series
+        run: |
+          set -euo pipefail
+          sed -i 's/SERIES="\$SERIES jm-v9"/SERIES="$SERIES jm-v9 jm-v7"/' scripts/apply-patches.sh
+          grep -n 'jm-v9 jm-v7' scripts/apply-patches.sh
+          ls patches/jm-v7/*.patch
+
+      - name: Apply PanVK G52 patches (csf-v11 + jm-v9 + jm-v7)
+        run: ./scripts/apply-patches.sh --profile g615-v11-csf
+
+      - name: Check jm-v7 content is in the tree
+        run: |
+          set -euo pipefail
+          grep -q "KBASE_IOCTL_MEM_JIT_INIT skipped" work/mesa/src/panfrost/lib/kmod/kbase_kmod.c
+          grep -q "kbase_check_bifrost_atom_stride" work/mesa/src/panfrost/lib/kmod/kbase_kmod.c
+          grep -q "heap_is_ion" work/mesa/src/panfrost/lib/kmod/kbase_kmod.c
+          grep -q "Bifrost (v6/v7) rows carry no variant" work/mesa/src/panfrost/model/pan_model.c
+          grep -q "Bifrost over kbase JM" work/mesa/src/panfrost/vulkan/panvk_physical_device.c
+          echo "jm-v7 001-005 presentes"
 
       - name: Upload patched PanVK source files for inspection
         if: always()
@@ -101,6 +121,7 @@ jobs:
           path: |
             work/mesa/src/panfrost/vulkan/panvk_physical_device.c
             work/mesa/src/panfrost/lib/kmod/kbase_kmod.c
+            work/mesa/src/panfrost/model/pan_model.c
           if-no-files-found: ignore
 
       - name: Stamp driver version
