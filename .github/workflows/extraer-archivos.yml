@@ -1,4 +1,4 @@
-name: Extraer archivos parcheados (jm-v9)
+name: Extraer archivos parcheados (RC3 = csf-v11 + jm-v9)
 
 on:
   workflow_dispatch:
@@ -16,47 +16,29 @@ jobs:
           repository: abhay-byte/panvk-kbase-android
           ref: ${{ inputs.ref }}
 
-      - name: Info (copiame esta salida si algo falla)
-        run: |
-          echo "### scripts"; ls scripts
-          echo "### patches"; ls patches
-          for f in profiles/*.json; do echo "--- $f"; cat "$f"; done
-          echo "### apply-patches.sh"; cat scripts/apply-patches.sh
-          echo "### buscar universal"; grep -rIl -i "universal" scripts docs .github 2>/dev/null | head -20
-
       - name: Bajar Mesa
         run: |
           git config --global user.email "ci@example.com"
           git config --global user.name "ci"
           ./scripts/fetch-mesa.sh
 
-      - name: Aplicar perfil CSF (series base + csf-v11)
+      # Este perfil ya aplica common, android, kbase-common, app-loader, wsi,
+      # csf, csf-v11 y jm-v9 (172 parches = RC3). No hace falta nada mas.
+      - name: Aplicar la serie completa
         run: ./scripts/apply-patches.sh --profile g615-v11-csf
 
-      - name: Aplicar jm-v9 001-030 encima
-        continue-on-error: true
-        run: |
-          MESA=$(dirname "$(find . -name kbase_kmod.c -path '*src/panfrost/lib/kmod*' | head -1)")/../../../..
-          MESA=$(cd "$MESA" && pwd); echo "Mesa en $MESA"
-          cd "$MESA"
-          for p in $(ls "$GITHUB_WORKSPACE"/patches/jm-v9/*.patch | sort); do
-            echo "== $(basename $p)"
-            git apply --whitespace=nowarn "$p" || { echo "FALLA $p"; exit 1; }
-          done
-
-      - name: Reunir los archivos
-        if: always()
+      - name: Copiar los 3 archivos desde work/mesa
         run: |
           mkdir -p salida
-          for f in kbase_kmod.c panvk_physical_device.c pan_model.c; do
-            p=$(find . -path ./salida -prune -o -name "$f" -path "*src/panfrost*" -print | head -1)
-            echo "$f -> $p"
-            [ -n "$p" ] && cp "$p" salida/
+          for f in src/panfrost/lib/kmod/kbase_kmod.c \
+                   src/panfrost/vulkan/panvk_physical_device.c \
+                   src/panfrost/model/pan_model.c; do
+            cp "work/mesa/$f" salida/
           done
+          grep -c "kbase_kmod_job_submit" salida/kbase_kmod.c || true
           ls -la salida
 
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: archivos-csf-mas-jm-v9
+          name: archivos-rc3-jm-v9
           path: salida/
