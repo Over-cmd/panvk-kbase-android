@@ -7,8 +7,8 @@ on:
         description: "Rama o tag del repo de parches"
         default: "panvk-kbase-v0.1.0-rc3"
       profile:
-        description: "Perfil (mira la lista en el paso Info; probar g57-v9-jm)"
-        default: "g57-v9-jm"
+        description: "Perfil, o auto para elegir el que lleve csf-v11 y jm-v9"
+        default: "auto"
 
 jobs:
   extraer:
@@ -19,15 +19,26 @@ jobs:
           repository: abhay-byte/panvk-kbase-android
           ref: ${{ inputs.ref }}
 
-      - name: Info (perfiles, carpetas y scripts)
+      - name: Elegir perfil
+        id: perfil
         run: |
-          echo "### profiles"; ls profiles
-          echo "### patches"; ls patches
-          echo "### scripts"; ls scripts
-          echo "### sources.lock"; cat sources.lock
-          echo "### perfil elegido"; cat profiles/${{ inputs.profile }}.json || true
-          echo "### apply-patches.sh"; sed -n 1,120p scripts/apply-patches.sh
-          echo "### fetch-mesa.sh"; sed -n 1,80p scripts/fetch-mesa.sh
+          echo "### perfiles y sus series"
+          for f in profiles/*.json; do
+            echo "--- $f"; grep -n -i "series\|csf-v11\|jm-v9\|jm-v7" "$f" || true
+          done
+          P="${{ inputs.profile }}"
+          if [ "$P" = "auto" ]; then
+            P=""
+            for f in profiles/*.json; do
+              if grep -q "csf-v11" "$f" && grep -q "jm-v9" "$f"; then
+                P=$(basename "$f" .json); break
+              fi
+            done
+          fi
+          echo "Perfil elegido: '$P'"
+          [ -n "$P" ] || { echo "Ningun perfil lleva csf-v11 y jm-v9 a la vez: pasame la lista de arriba"; exit 1; }
+          echo "p=$P" >> "$GITHUB_OUTPUT"
+          echo "### carpetas de patches"; ls patches
 
       - name: Bajar Mesa (script del repo)
         run: |
@@ -36,7 +47,7 @@ jobs:
           ./scripts/fetch-mesa.sh
 
       - name: Aplicar parches (script del repo)
-        run: ./scripts/apply-patches.sh --profile ${{ inputs.profile }}
+        run: ./scripts/apply-patches.sh --profile ${{ steps.perfil.outputs.p }}
 
       - name: Reunir los archivos
         if: always()
@@ -52,5 +63,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: archivos-${{ inputs.profile }}
+          name: archivos-${{ steps.perfil.outputs.p }}
           path: salida/
