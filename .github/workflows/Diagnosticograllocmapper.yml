@@ -1,0 +1,47 @@
+name: Diagnostico gralloc mapper (swapchain)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bajar Mesa
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "ci"
+          ./scripts/fetch-mesa.sh
+
+      - name: Aplicar la serie con jm-v7
+        run: |
+          sed -i 's/SERIES="\$SERIES jm-v9"/SERIES="$SERIES jm-v9 jm-v7"/' scripts/apply-patches.sh
+          ./scripts/apply-patches.sh --profile g615-v11-csf
+
+      - name: Buscar el codigo del mapper
+        run: |
+          mkdir -p diag
+          {
+            echo "### archivos con 'mapper load failed' / FULLPLANE / PANVK_MAPPER_NAMES"
+            grep -rln "mapper load failed\|FULLPLANE\|PANVK_MAPPER_NAMES" work/mesa/src | head -20
+            echo
+            echo "### variables de entorno PANVK_* en el arbol"
+            grep -rhoE "\"PANVK_[A-Z0-9_]+\"" work/mesa/src | sort -u | head -80
+            echo
+            echo "### de donde sale la lista de nombres de mapper (mediatek)"
+            grep -rn "mediatek" work/mesa/src --include=*.c --include=*.h --include=*.cpp | cut -c1-200 | head -30
+          } | tee diag/mapper1.txt
+          F=$(grep -rl "mapper load failed" work/mesa/src | head -1)
+          echo "=== $F" | tee -a diag/mapper1.txt
+          grep -n -B25 -A12 "mapper load failed" "$F" | cut -c1-200 | tee -a diag/mapper1.txt
+          G=$(grep -rl "complete metadata unavailable" work/mesa/src | head -1)
+          echo "=== $G" | tee -a diag/mapper1.txt
+          grep -n -B30 -A12 "complete metadata unavailable" "$G" | cut -c1-200 | tee -a diag/mapper1.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-mapper
+          path: diag/
