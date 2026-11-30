@@ -1662,7 +1662,6 @@ index bc1bc0f..66857bb 100644
 +         pandecode_abort_on_fault(dev->debug.decode_ctx, batch->vtc_jc.first_job,
                                    phys_dev->kmod.dev->props.gpu_id);
 -   }
-+   
 +         } /* end !warmed_up else */
 +      }
  
