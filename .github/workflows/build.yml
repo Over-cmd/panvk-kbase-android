@@ -1,43 +1,238 @@
-name: Build PanVK Mali-G52 (.adpkg)
+name: Build PanVK RC5 Tree (Mali-G52)
 
 on:
   push:
     branches: [ "**" ]
   pull_request:
     branches: [ "**" ]
-  workflow_dispatch:
 
 env:
-  PROFILE: "g52-v7-jm"
-  PANVK_RELEASE: "26.3.0-devel-G52"
-  LLVM_VER: "21"
+  PANVK_RELEASE: "1.1.5-FC"
+  CSF_MAX: "233"
+  WIP_MAX: "0175"
 
 jobs:
-  build-panvk-g52:
-    name: Build PanVK Mali-G52 (g52-v7-jm)
+  build-panvk-rc5:
+    name: Build PanVK RC5 (${{ matrix.flavor }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        flavor: [adrenotools, x11]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Build and package PanVK Mali-G52
+      - name: Install build dependencies
         env:
-          PROFILE: ${{ env.PROFILE }}
-          PANVK_RELEASE: ${{ env.PANVK_RELEASE }}
-          LLVM_VER: ${{ env.LLVM_VER }}
-        run: bash ./build.sh
+          DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: a
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update
+          LLVM_VER="$(llvm-config --version 2>/dev/null | cut -d. -f1 || true)"
+          if [ -z "$LLVM_VER" ] && command -v llvm-config-22 >/dev/null 2>&1; then
+            LLVM_VER="22"
+          fi
+          LLVM_VER="${LLVM_VER:-22}"
+          echo "Usando paquetes LLVM versión: ${LLVM_VER}"
 
-      - name: Upload .adpkg and driver artifacts
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            -o Dpkg::Options::="--force-confdef" \
+            -o Dpkg::Options::="--force-confold" \
+            build-essential \
+            git \
+            zip \
+            unzip \
+            patchelf \
+            "llvm-${LLVM_VER}-dev" \
+            "libclang-${LLVM_VER}-dev" \
+            "libclc-${LLVM_VER}-dev" \
+            "libllvmspirvlib-${LLVM_VER}-dev" \
+            libelf-dev \
+            bison \
+            flex \
+            libdrm-dev \
+            pkg-config \
+            gettext
+          python -m pip install --upgrade pip
+          pip install mako PyYAML meson ninja packaging
+
+          if ! pkg-config --exists SPIRV-Tools 2>/dev/null && ! pkg-config --exists SPIRV-Tools-shared 2>/dev/null; then
+            echo "Compilando SPIRV-Tools + SPIRV-Headers desde fuente para /usr/local..."
+            git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git /tmp/spirv-headers
+            git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Tools.git /tmp/spirv-tools
+            cmake -S /tmp/spirv-headers -B /tmp/spirv-headers/build -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=/usr/local
+            cmake --build /tmp/spirv-headers/build
+            sudo cmake --build /tmp/spirv-headers/build --target install
+            cmake -S /tmp/spirv-tools -B /tmp/spirv-tools/build -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX=/usr/local \
+              -DSPIRV-Headers_SOURCE_DIR=/tmp/spirv-headers \
+              -DSPIRV_WERROR=OFF \
+              -DBUILD_SHARED_LIBS=ON \
+              -DSPIRV_SKIP_TESTS=ON
+            cmake --build /tmp/spirv-tools/build
+            sudo cmake --build /tmp/spirv-tools/build --target install
+            sudo ldconfig
+            rm -rf /tmp/spirv-headers /tmp/spirv-tools
+          fi
+
+      - name: Verify sources.lock
+        run: |
+          python3 -c "import json; d=json.load(open('sources.lock')); assert len(d['mesaCommit'])==40, d"
+
+      - name: Fetch pinned Mesa and prepare clean worktree at 5a07217f
+        run: |
+          set -euo pipefail
+          ./scripts/fetch-mesa.sh
+          MESA_DIR="$GITHUB_WORKSPACE/work/mesa-rc5"
+          rm -rf "$MESA_DIR"
+          git -C work/mesa worktree prune || true
+          git -C work/mesa branch -D rc5-build 2>/dev/null || true
+          git -C work/mesa worktree add -b rc5-build "$MESA_DIR" 5a07217f
+          git -C "$MESA_DIR" config user.name "panvk-ci"
+          git -C "$MESA_DIR" config user.email "panvk-ci@localhost"
+
+      - name: Prepare RC5 tree via prepare-rc5-tree.sh
+        run: |
+          set -euo pipefail
+          chmod +x ./scripts/prepare-rc5-tree.sh
+          ./scripts/prepare-rc5-tree.sh \
+            --mesa "$GITHUB_WORKSPACE/work/mesa-rc5" \
+            --csf-max "${CSF_MAX}" \
+            --wip-max "${WIP_MAX}" \
+            --base-tag "rc5-base"
+
+      - name: Check jm-v7 content in RC5 tree
+        run: |
+          set -euo pipefail
+          MESA_DIR="$GITHUB_WORKSPACE/work/mesa-rc5"
+          grep -q "KBASE_IOCTL_MEM_JIT_INIT skipped" "$MESA_DIR/src/panfrost/lib/kmod/kbase_kmod.c"
+          grep -q "kbase_check_bifrost_atom_stride" "$MESA_DIR/src/panfrost/lib/kmod/kbase_kmod.c"
+          grep -q "heap_is_ion" "$MESA_DIR/src/panfrost/lib/kmod/kbase_kmod.c"
+          grep -q "Bifrost (v6/v7) rows carry no variant" "$MESA_DIR/src/panfrost/model/pan_model.c"
+          grep -q "Bifrost over kbase JM" "$MESA_DIR/src/panfrost/vulkan/panvk_physical_device.c"
+          echo "jm-v7 001-005 presentes en árbol RC5"
+
+      - name: Stamp driver version
+        run: |
+          set -euo pipefail
+          vulkan_dir="$GITHUB_WORKSPACE/work/mesa-rc5/src/panfrost/vulkan"
+          f="$vulkan_dir/panvk_vX_physical_device.c"
+          if [ ! -f "$f" ]; then
+            f="$(find "$vulkan_dir" -maxdepth 1 -name '*physical_device*.c' | head -n1)"
+          fi
+          [ -n "${f:-}" ] && [ -f "$f" ]
+          if grep -qE "^#define PANVK_KBASE_RELEASE " "$f"; then
+            sed -i "s/^#define PANVK_KBASE_RELEASE \".*\"/#define PANVK_KBASE_RELEASE \"${PANVK_RELEASE}\"/" "$f"
+          fi
+          if grep -q '"PanVK-kbase " PANVK_KBASE_RELEASE' "$f"; then
+            sed -i 's/"PanVK-kbase " PANVK_KBASE_RELEASE/"PanVK G52 " PANVK_KBASE_RELEASE/' "$f"
+          fi
+
+      - name: Build host tools
+        run: |
+          MESA_DIR="$GITHUB_WORKSPACE/work/mesa-rc5"
+          meson setup build-host "$MESA_DIR" \
+            -Dbuildtype=release \
+            -Db_ndebug=true \
+            -Dplatforms=[] \
+            -Dgallium-drivers=[] \
+            -Dvulkan-drivers=[] \
+            -Dtools=panfrost \
+            -Dprecomp-compiler=enabled \
+            -Dinstall-precomp-compiler=true \
+            -Dllvm=enabled \
+            -Dmesa-clc=enabled \
+            -Dinstall-mesa-clc=true
+          ninja -C build-host src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/panfrost/clc/panfrost_compile
+          ln -sf "$GITHUB_WORKSPACE/build-host/src/compiler/clc/mesa_clc" "$GITHUB_WORKSPACE/build-host/src/compiler/clc/mesa-clc"
+          ln -sf "$GITHUB_WORKSPACE/build-host/src/compiler/spirv/vtn_bindgen2" "$GITHUB_WORKSPACE/build-host/src/compiler/spirv/vtn-bindgen2"
+          echo "$GITHUB_WORKSPACE/build-host/src/compiler/clc" >> $GITHUB_PATH
+          echo "$GITHUB_WORKSPACE/build-host/src/compiler/spirv" >> $GITHUB_PATH
+          echo "$GITHUB_WORKSPACE/build-host/src/panfrost/clc" >> $GITHUB_PATH
+
+      - name: Configure Meson for PanVK RC5
+        env:
+          PKG_CONFIG_LIBDIR: ${{ github.workspace }}/shims
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export MESON_WORKING_DIR="$GITHUB_WORKSPACE"
+          CLANG_DIR="$(ls -d $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/*/lib/linux/aarch64 2>/dev/null | tail -n1)"
+          if [ -z "$CLANG_DIR" ]; then
+            CLANG_DIR="$(ls -d $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/*/lib/linux/aarch64 2>/dev/null | tail -n1)"
+          fi
+          export CLANG_LIB_DIR="${CLANG_DIR:-$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/aarch64}"
+          envsubst < android.toml > android-cross.txt
+          PLATFORMS="android"
+          if [ "${{ matrix.flavor }}" = "x11" ]; then
+            PLATFORMS="android,x11"
+          fi
+          meson setup build "$GITHUB_WORKSPACE/work/mesa-rc5" \
+            --cross-file android-cross.txt \
+            -Dbuildtype=release \
+            -Dplatforms=$PLATFORMS \
+            -Dandroid-stub=true \
+            -Dandroid-strict=false \
+            -Dandroid-libbacktrace=disabled \
+            -Dplatform-sdk-version=30 \
+            -Dglx=disabled \
+            -Dgbm=disabled \
+            -Degl=disabled \
+            -Dopengl=false \
+            -Dgles1=disabled \
+            -Dgles2=disabled \
+            -Dglvnd=disabled \
+            -Dvalgrind=disabled \
+            -Dgallium-drivers= \
+            -Dshared-glapi=disabled \
+            -Dzstd=disabled \
+            -Dmesa-clc=system \
+            -Dprecomp-compiler=system \
+            -Dvulkan-drivers=panfrost \
+            -Dllvm=disabled \
+            -Dpanfrost-kmds=kbase
+
+      - name: Build PanVK driver
+        run: |
+          meson compile -C build
+
+      - name: Clean RUNPATH and inspect Vulkan ICD
+        run: |
+          set -euo pipefail
+          so_path="build/src/panfrost/vulkan/libvulkan_panfrost.so"
+          if [ ! -f "$so_path" ]; then
+            so_path="$(find build -name 'libvulkan_panfrost.so' | head -n1)"
+          fi
+          patchelf --remove-rpath "$so_path" || true
+          readelf -d "$so_path" | grep -E "SONAME|NEEDED|RPATH|RUNPATH" || true
+          readelf --dyn-syms -W "$so_path" | grep -E "vk_icdGetInstanceProcAddr|vk_icdNegotiateLoaderICDInterfaceVersion" || true
+
+      - name: Package driver
+        run: |
+          set -euo pipefail
+          chmod +x ./scripts/package-release-zip.sh
+          ./scripts/package-release-zip.sh --flavor "${{ matrix.flavor }}" --version "${PANVK_RELEASE}"
+
+      - name: Upload packaged ZIP driver
         uses: actions/upload-artifact@v4
         with:
-          name: panvk-g52-v7-jm-aarch64-adpkg
+          name: PanVK-G52-${{ matrix.flavor }}-release
           path: |
-            dist/**/*.adpkg.zip
-            dist/**/*.adpkg
-            dist/android-${{ env.PROFILE }}/libvulkan_panfrost.so
+            PanVK-G52-${{ env.PANVK_RELEASE }}-${{ matrix.flavor }}.zip
+            PanVK-G52-${{ env.PANVK_RELEASE }}-${{ matrix.flavor }}-MANIFEST.txt
+            SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Upload raw driver binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: libvulkan_panfrost-g52-aarch64-${{ matrix.flavor }}
+          path: build/src/panfrost/vulkan/libvulkan_panfrost.so
           if-no-files-found: error
