@@ -8,7 +8,7 @@ on:
 
 env:
   # Versión del paquete; también se muestra como el nombre del controlador en DXVK HUD / MangoHud.
-  PANVK_RELEASE: "1.1.5-FC-dbg"
+  PANVK_RELEASE: "1.1.5-FC"
 
 jobs:
   build-panvk-android:
@@ -204,8 +204,7 @@ jobs:
           fi
           meson setup build work/mesa \
             --cross-file android-cross.txt \
-            -Dbuildtype=debugoptimized \
-            -Db_ndebug=false \
+            -Dbuildtype=release \
             -Dplatforms=$PLATFORMS \
             -Dandroid-stub=true \
             -Dandroid-strict=false \
