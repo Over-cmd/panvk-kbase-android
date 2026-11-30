@@ -87,7 +87,9 @@ jobs:
           python3 -c "import json; d=json.load(open('sources.lock')); assert len(d['mesaCommit'])==40, d"
 
       - name: Fetch pinned Mesa
-        run: ./scripts/fetch-mesa.sh
+        run: |
+          chmod +x ./scripts/fetch-mesa.sh
+          ./scripts/fetch-mesa.sh
 
       # El perfil g52-v7-jm NO incluye csf-v11 ni jm-v9, y los parches jm-v7 001-005
       # están hechos sobre la base universal (csf-v11 + jm-v9). Por eso se usa el
@@ -97,6 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           sed -i 's/SERIES="\$SERIES jm-v9"/SERIES="$SERIES jm-v9 jm-v7"/' scripts/apply-patches.sh
+          chmod +x ./scripts/apply-patches.sh
           grep -n 'jm-v9 jm-v7' scripts/apply-patches.sh
           ls patches/jm-v7/*.patch
 
