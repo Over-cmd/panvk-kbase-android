@@ -45,10 +45,12 @@ jobs:
           git config --global user.name "PanVK CI Bot"
           git config --global user.email "ci@panvk.local"
 
-      - name: Checkout Mesa at 5a07217f
+      - name: Checkout Mesa at 5a07217f034b3e50d8c7c7794f97a2df1742613b
         env:
           MESA_REPO_URL: ${{ inputs.mesa_repo_url || vars.MESA_REPO_URL || 'https://gitlab.freedesktop.org/mesa/mesa.git' }}
           MESA_GIT_TOKEN: ${{ secrets.MESA_GIT_TOKEN }}
+          MESA_COMMIT: "5a07217f034b3e50d8c7c7794f97a2df1742613b"
+          MESA_BRANCH: "main"
         run: |
           set -eu
           MESA_DIR="${{ runner.temp }}/mesa-src"
@@ -62,12 +64,19 @@ jobs:
             if [ -n "$MESA_GIT_TOKEN" ]; then
               CLONE_URL="$(printf '%s' "$MESA_REPO_URL" | sed -E "s#^(https?://)#\1x-access-token:${MESA_GIT_TOKEN}@#")"
             fi
-            git clone --filter=blob:none "$CLONE_URL" "$MESA_DIR"
-            git -C "$MESA_DIR" fetch origin 5a07217f
-            git -C "$MESA_DIR" checkout 5a07217f
+            # Clona solo la rama main sin blobs hasta descargarlo; profundiza si el commit es anterior
+            git clone --filter=blob:none --branch "$MESA_BRANCH" --single-branch --depth=200 "$CLONE_URL" "$MESA_DIR"
+            while ! git -C "$MESA_DIR" cat-file -e "${MESA_COMMIT}^{commit}" 2>/dev/null; do
+              echo "Commit $MESA_COMMIT not yet in shallow history, deepening..."
+              git -C "$MESA_DIR" fetch --deepen=500 origin "$MESA_BRANCH" || {
+                git -C "$MESA_DIR" fetch --unshallow origin "$MESA_BRANCH"
+                break
+              }
+            done
           fi
 
-          git -C "$MESA_DIR" worktree add -B rc5-build "$MESA_WT" 5a07217f
+          git -C "$MESA_DIR" checkout "$MESA_COMMIT"
+          git -C "$MESA_DIR" worktree add -B rc5-build "$MESA_WT" "$MESA_COMMIT"
           echo "MESA_WT=$MESA_WT" >> "$GITHUB_ENV"
 
       - name: Run prepare-rc5-tree.sh
