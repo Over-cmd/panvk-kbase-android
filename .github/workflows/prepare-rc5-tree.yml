@@ -88,24 +88,29 @@ jobs:
             --csf-max "${{ inputs.csf_max }}" \
             --wip-max "${{ inputs.wip_max }}"
 
-      - name: Inspect WSI path (temporary)
+      - name: Allow linear probe on wrapper AHBs
         run: |
-          cd /tmp/mesa-build/src
-          echo "=== callers ==="
-          grep -rn "vk_android_get_ahb_layout\|u_gralloc_get_buffer_basic_info" . | grep -v "^./util/u_gralloc/u_gralloc_fallback.c"
-          echo "=== panvk_wsi.c 525-575 ==="
-          sed -n 525,575p panvk_wsi.c 2>/dev/null || sed -n 525,575p panfrost/vulkan/panvk_wsi.c
+          python3 - <<'PY'
+          p = "/tmp/mesa-build/src/vulkan/runtime/vk_android.c"
+          s = open(p).read()
+          old = ("   if (!ahb || ahb != vk_android_owned_ahb)\n"
+                 "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;")
+          new = ("   if (!ahb)\n"
+                 "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;\n"
+                 "   if (ahb != vk_android_owned_ahb && !getenv(\"PANVK_AHB_PROBE_ANY\"))\n"
+                 "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;")
+          assert old in s, "owned-ahb check not found"
+          s = s.replace(old, new)
+          s = s.replace("#include <unistd.h>\n", "#include <stdlib.h>\n#include <unistd.h>\n", 1)
+          open(p, "w").write(s)
+          PY
+          grep -n "PANVK_AHB_PROBE_ANY" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
 
       - name: Debug owned-ahb (temporary)
         run: |
           F=/tmp/mesa-build/src/vulkan/runtime/vk_android.c
           sed -i 's|   if (!ahb \|\| ahb != vk_android_owned_ahb)|   mesa_logi("[P0A-V19-FULLPLANE] probe entry ahb=%p owned=%p", (void *)ahb, (const void *)vk_android_owned_ahb);\n   if (!ahb \|\| ahb != vk_android_owned_ahb)|' "$F"
           grep -n "probe entry" "$F"
-
-      - name: Check owned-ahb hook (temporary)
-        run: |
-          ls patches 2>/dev/null | grep -i "wsi\|017\|android" || true
-          grep -rn "vk_android_set_owned_ahb" /tmp/mesa-build/src
 
       - name: Enable shaderFloat16 on Bifrost v7
         run: |
