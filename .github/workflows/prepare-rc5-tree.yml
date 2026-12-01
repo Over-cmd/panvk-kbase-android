@@ -53,6 +53,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          submodules: recursive
 
       - name: Configure Git author for commits and git am
         run: |
@@ -71,37 +72,74 @@ jobs:
       - name: Fetch pinned sources via Sources.lock / fetch-mesa.sh
         run: |
           set -eu
-          chmod +x ./scripts/fetch-mesa.sh
-          ./scripts/fetch-mesa.sh
+          if [ -x ./scripts/fetch-mesa.sh ] || [ -f ./scripts/fetch-mesa.sh ]; then
+            chmod +x ./scripts/fetch-mesa.sh
+            ./scripts/fetch-mesa.sh || true
+          fi
+
+          echo "--- Workspace & temp contents after fetch-mesa.sh ---"
+          ls -la "${{ github.workspace }}"
+          find "${{ github.workspace }}" "${{ runner.temp }}" -maxdepth 4 \( -name ".git" -o -name "*mesa*" \) 2>/dev/null || true
 
       - name: Prepare universal RC5 tree (optional)
         if: env.RUN_RC5_PREP == 'true'
+        env:
+          MESA_GIT_TOKEN: ${{ secrets.MESA_GIT_TOKEN }}
         run: |
           set -eu
           chmod +x ./scripts/prepare-rc5-tree.sh
 
-          MESA_SRC_DIR=""
-          for candidate in \
-            "${{ github.workspace }}/mesa" \
-            "${{ github.workspace }}/.mesa" \
-            "${{ github.workspace }}/src/mesa" \
-            "${{ runner.temp }}/mesa"; do
-            if [ -d "$candidate/.git" ]; then
-              MESA_SRC_DIR="$candidate"
-              break
-            fi
-          done
+          MESA_COMMIT="5a07217f034b3e50d8c7c7794f97a2df1742613b"
+          MESA_BRANCH="main"
+          MESA_REPO_URL="https://gitlab.freedesktop.org/mesa/mesa.git"
 
-          if [ -z "$MESA_SRC_DIR" ]; then
-            echo "No se encontró el repo clonado de Mesa tras fetch-mesa.sh; revisa la ruta en scripts/fetch-mesa.sh" >&2
-            exit 1
+          if [ -f "${{ github.workspace }}/Sources.lock" ]; then
+            PARSED="$(python3 - <<'PY'
+import json
+with open("Sources.lock", "r", encoding="utf-8") as f:
+    data = json.load(f)
+print(data.get("mesaRepo", "https://gitlab.freedesktop.org/mesa/mesa.git"))
+print(data.get("mesaCommit", "5a07217f034b3e50d8c7c7794f97a2df1742613b"))
+print(data.get("mesaBranch", "main"))
+PY
+)"
+            MESA_REPO_URL="$(printf '%s\n' "$PARSED" | sed -n '1p')"
+            MESA_COMMIT="$(printf '%s\n' "$PARSED" | sed -n '2p')"
+            MESA_BRANCH="$(printf '%s\n' "$PARSED" | sed -n '3p')"
           fi
 
+          MESA_SRC_DIR=""
+          while IFS= read -r git_marker; do
+            cand_dir="$(dirname "$git_marker")"
+            [ "$cand_dir" = "${{ github.workspace }}" ] && continue
+            if git -C "$cand_dir" rev-parse --verify "${MESA_COMMIT}^{commit}" >/dev/null 2>&1; then
+              MESA_SRC_DIR="$cand_dir"
+              break
+            fi
+          done < <(find "${{ github.workspace }}" "${{ runner.temp }}" -maxdepth 4 -name ".git" 2>/dev/null)
+
+          if [ -z "$MESA_SRC_DIR" ]; then
+            MESA_SRC_DIR="${{ runner.temp }}/mesa-src"
+            rm -rf "$MESA_SRC_DIR"
+            CLONE_URL="$MESA_REPO_URL"
+            if [ -n "$MESA_GIT_TOKEN" ]; then
+              CLONE_URL="$(printf '%s' "$MESA_REPO_URL" | sed -E "s#^(https?://)#\1x-access-token:${MESA_GIT_TOKEN}@#")"
+            fi
+            git clone --filter=blob:none --branch "$MESA_BRANCH" --single-branch --depth=200 "$CLONE_URL" "$MESA_SRC_DIR"
+            while ! git -C "$MESA_SRC_DIR" cat-file -e "${MESA_COMMIT}^{commit}" 2>/dev/null; do
+              git -C "$MESA_SRC_DIR" fetch --deepen=500 origin "$MESA_BRANCH" || {
+                git -C "$MESA_SRC_DIR" fetch --unshallow origin "$MESA_BRANCH"
+                break
+              }
+            done
+          fi
+
+          echo "Using Mesa source repo: $MESA_SRC_DIR"
           MESA_WT="${{ runner.temp }}/mesa-rc5-$PROFILE"
           rm -rf "$MESA_WT"
           git -C "$MESA_SRC_DIR" worktree prune
           git -C "$MESA_SRC_DIR" branch -D "rc5-$PROFILE" 2>/dev/null || true
-          git -C "$MESA_SRC_DIR" worktree add -b "rc5-$PROFILE" "$MESA_WT" 5a07217f
+          git -C "$MESA_SRC_DIR" worktree add -b "rc5-$PROFILE" "$MESA_WT" "$MESA_COMMIT"
 
           if [ -n "$BASE_TAG" ]; then
             ./scripts/prepare-rc5-tree.sh \
