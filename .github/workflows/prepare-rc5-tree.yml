@@ -36,7 +36,9 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson ninja-build pkg-config cmake git curl unzip python3-mako python3-yaml
+          sudo apt-get install -y \
+            meson ninja-build pkg-config cmake git curl unzip \
+            python3-mako python3-yaml libdrm-dev glslang-tools
 
       - name: Cache Android NDK
         id: cache-ndk
