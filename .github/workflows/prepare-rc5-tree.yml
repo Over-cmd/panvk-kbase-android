@@ -10,7 +10,7 @@ on:
       version:
         description: "Package version"
         required: true
-        default: "v26.3.0-dev"
+        default: "v26.3.0"
       csf_max:
         description: "CSF_MAX limit"
         required: true
@@ -131,7 +131,7 @@ jobs:
           data = {
               "schemaVersion": 1,
               "candidate": "beta.3",
-              "totalExtensions": len(exts),
+              "summary": {"runtimeExposed": 194},
               "extensions": [{"name": e, "supported": False} for e in exts],
               "missingExtensions": exts,
           }
