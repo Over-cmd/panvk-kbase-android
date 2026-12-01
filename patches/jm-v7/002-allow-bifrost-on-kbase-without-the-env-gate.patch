@@ -15,7 +15,8 @@ release_free_bos() as in jm-v7-wip 112.
 
 Also sets shaderFloat16 on v7 (Bifrost G52): wrappers that force-enable it
 whenever VK_KHR_shader_float16_int8 is exposed otherwise get
-VK_ERROR_FEATURE_NOT_PRESENT (-8) from vkCreateDevice.
+VK_ERROR_FEATURE_NOT_PRESENT (-8) from vkCreateDevice. Kept as a single
+line so later patches touching this file do not drift.
 Source/Reference: JimVulkan/mali-panvk (MIT, warns and continues on v6/v7)
 Tested GPU: build-checked (universal Android build v6-v14); not run on a Bifrost device
 Tested Kbase UAPI: none
@@ -24,11 +25,11 @@ Dependencies: jm-v7 001
 Validation test: vkCreateDevice on a G52 MC2 / G76 (pending)
 
 ---
- src/panfrost/vulkan/panvk_physical_device.c    |    9 ++-------
- src/panfrost/vulkan/panvk_cmd_pool.c           |    3 +++
- src/panfrost/vulkan/panvk_cmd_pool.h           |    3 +++
- src/panfrost/vulkan/panvk_vX_physical_device.c |    5 ++++-
- 4 files changed, 12 insertions(+), 8 deletions(-)
+ src/panfrost/vulkan/panvk_physical_device.c    | 9 ++-------
+ src/panfrost/vulkan/panvk_cmd_pool.c           | 3 +++
+ src/panfrost/vulkan/panvk_cmd_pool.h           | 3 +++
+ src/panfrost/vulkan/panvk_vX_physical_device.c | 2 +-
+ 4 files changed, 9 insertions(+), 8 deletions(-)
 
 diff --git a/src/panfrost/vulkan/panvk_physical_device.c b/src/panfrost/vulkan/panvk_physical_device.c
 --- a/src/panfrost/vulkan/panvk_physical_device.c
@@ -92,11 +93,8 @@ diff --git a/src/panfrost/vulkan/panvk_cmd_pool.h b/src/panfrost/vulkan/panvk_cm
 diff --git a/src/panfrost/vulkan/panvk_vX_physical_device.c b/src/panfrost/vulkan/panvk_vX_physical_device.c
 --- a/src/panfrost/vulkan/panvk_vX_physical_device.c
 +++ b/src/panfrost/vulkan/panvk_vX_physical_device.c
-@@ -401,3 +401,6 @@
+@@ -401,3 +401,3 @@
        .shaderSharedInt64Atomics = PAN_ARCH >= 9,
 -      .shaderFloat16 = PAN_ARCH >= 10,
-+      /* Bifrost v7 (G52, jm-v7): some Android Vulkan wrappers force-enable
-+       * shaderFloat16 whenever VK_KHR_shader_float16_int8 is exposed, and
-+       * vkCreateDevice then fails with VK_ERROR_FEATURE_NOT_PRESENT. */
-+      .shaderFloat16 = PAN_ARCH >= 10 || PAN_ARCH == 7,
++      .shaderFloat16 = PAN_ARCH >= 10 || PAN_ARCH == 7, /* v7: wrappers force fp16 */
        .shaderInt8 = true,
