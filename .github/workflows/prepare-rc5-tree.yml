@@ -38,7 +38,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             meson ninja-build pkg-config cmake git curl unzip \
-            python3-mako python3-yaml libdrm-dev glslang-tools
+            python3-mako python3-yaml libdrm-dev glslang-tools \
+            zlib1g-dev libexpat1-dev libllvmspirvlib-dev
 
       - name: Cache Android NDK
         id: cache-ndk
