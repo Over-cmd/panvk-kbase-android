@@ -19,7 +19,7 @@ on:
         default: "rc5-base"
         type: string
       mesa_repo_url:
-        description: "Mesa repository URL (if Mesa is a separate repo; leave empty if inside workspace)"
+        description: "Mesa repository URL (defaults to repository variable MESA_REPO_URL or upstream Mesa)"
         required: false
         default: ""
         type: string
@@ -46,20 +46,25 @@ jobs:
           git config --global user.email "ci@panvk.local"
 
       - name: Checkout Mesa at 5a07217f
+        env:
+          MESA_REPO_URL: ${{ inputs.mesa_repo_url || vars.MESA_REPO_URL || 'https://gitlab.freedesktop.org/mesa/mesa.git' }}
+          MESA_GIT_TOKEN: ${{ secrets.MESA_GIT_TOKEN }}
         run: |
           set -eu
           MESA_DIR="${{ runner.temp }}/mesa-src"
           MESA_WT="${{ runner.temp }}/mesa-rc5"
 
-          if [ -n "${{ inputs.mesa_repo_url }}" ]; then
-            git clone "${{ inputs.mesa_repo_url }}" "$MESA_DIR"
-            git -C "$MESA_DIR" checkout 5a07217f
-          elif [ -d "${{ github.workspace }}/work/mesa/.git" ]; then
+          if [ -d "${{ github.workspace }}/work/mesa/.git" ]; then
             MESA_DIR="${{ github.workspace }}/work/mesa"
             git -C "$MESA_DIR" fetch --all --tags
           else
-            echo "Set inputs.mesa_repo_url or place Mesa git repo at work/mesa" >&2
-            exit 1
+            CLONE_URL="$MESA_REPO_URL"
+            if [ -n "$MESA_GIT_TOKEN" ]; then
+              CLONE_URL="$(printf '%s' "$MESA_REPO_URL" | sed -E "s#^(https?://)#\1x-access-token:${MESA_GIT_TOKEN}@#")"
+            fi
+            git clone --filter=blob:none "$CLONE_URL" "$MESA_DIR"
+            git -C "$MESA_DIR" fetch origin 5a07217f
+            git -C "$MESA_DIR" checkout 5a07217f
           fi
 
           git -C "$MESA_DIR" worktree add -B rc5-build "$MESA_WT" 5a07217f
