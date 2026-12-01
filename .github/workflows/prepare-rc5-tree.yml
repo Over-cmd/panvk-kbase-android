@@ -1,56 +1,82 @@
-name: Patch Tree Check
+name: Build Android PanVK
 
 on:
-  pull_request:
-    paths:
-      - "Sources.lock"
-      - "profiles/**"
-      - "patches/**"
-      - "scripts/prepare-rc5-tree.sh"
-      - "scripts/fetch-mesa.sh"
-  push:
-    branches: [main, master]
-    paths:
-      - "Sources.lock"
-      - "profiles/**"
-      - "patches/**"
-      - "scripts/prepare-rc5-tree.sh"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "GPU profile name in profiles/"
+        required: true
+        default: "mali-g52"
+      csf_max:
+        description: "CSF_MAX limit"
+        required: true
+        default: "233"
+      wip_max:
+        description: "WIP_MAX limit (e.g. 0144 or 0175)"
+        required: true
+        default: "0144"
 
 jobs:
-  verify-mali-g52-tree:
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Configure git identity for patch application
         run: |
           git config --global user.name "PanVK CI"
           git config --global user.email "ci@panvk.local"
 
-      - name: Cache Mesa base repo
+      - name: Set up Python, Meson and Ninja
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build pkg-config cmake git curl unzip
+
+      - name: Cache Android NDK
+        id: cache-ndk
         uses: actions/cache@v4
         with:
-          path: /tmp/mesa-base
-          key: mesa-base-${{ hashFiles('Sources.lock') }}
+          path: /opt/android-ndk
+          key: android-ndk-r27c-linux-x86_64
 
-      - name: Fetch Mesa and prepare worktree
+      - name: Install Android NDK if not cached
+        if: steps.cache-ndk.outputs.cache-hit != 'true'
         run: |
-          chmod +x ./scripts/fetch-mesa.sh ./scripts/prepare-rc5-tree.sh
+          curl -fsSL https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -o /tmp/ndk.zip
+          unzip -q /tmp/ndk.zip -d /tmp/ndk-extract
+          sudo mkdir -p /opt/android-ndk
+          sudo mv /tmp/ndk-extract/android-ndk-r27c/* /opt/android-ndk/
+          rm -rf /tmp/ndk.zip /tmp/ndk-extract
+
+      - name: Prepare patched Mesa tree
+        run: |
+          chmod +x ./scripts/*.sh
           ./scripts/fetch-mesa.sh /tmp/mesa-base
-          git -C /tmp/mesa-base worktree add --detach /tmp/mesa-g52-check 5a07217f
-
-      - name: Run strict patch series for Mali-G52
-        run: |
+          git -C /tmp/mesa-base worktree add --detach /tmp/mesa-build 5a07217f
           ./scripts/prepare-rc5-tree.sh \
-            --mesa /tmp/mesa-g52-check \
-            --csf-max 233 \
-            --wip-max 0144 \
-            --base-tag g52-base-check
+            --mesa /tmp/mesa-build \
+            --csf-max "${{ inputs.csf_max }}" \
+            --wip-max "${{ inputs.wip_max }}"
 
-      - name: Cleanup temporary worktree
-        if: always()
+      - name: Build, validate and package for Android
+        env:
+          MESA_SRC_DIR: /tmp/mesa-build
+          ANDROID_NDK_HOME: /opt/android-ndk
         run: |
-          git -C /tmp/mesa-base worktree remove --force /tmp/mesa-g52-check 2>/dev/null || true
+          ./scripts/build-android.sh --profile "${{ inputs.profile }}"
+          ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
+          ./scripts/package-android-adpkg.sh --profile "${{ inputs.profile }}"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: panvk-${{ inputs.profile }}-wip-${{ inputs.wip_max }}
+          path: |
+            dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
+            dist/android-${{ inputs.profile }}/*.adpkg
