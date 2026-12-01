@@ -42,8 +42,10 @@ jobs:
             meson ninja-build pkg-config cmake git curl unzip \
             python3-mako python3-yaml libdrm-dev glslang-tools \
             zlib1g-dev libexpat1-dev libllvmspirvlib-22-dev \
-            libclang-22-dev libxcb1-dev libx11-dev libx11-xcb-dev \
-            libxshmfence-dev ${SPIRV_PKGS}
+            libclang-22-dev libxcb1-dev libxcb-shm0-dev libxcb-dri3-dev \
+            libxcb-present-dev libxcb-randr0-dev libxcb-sync-dev \
+            libxcb-xfixes0-dev libx11-dev libx11-xcb-dev libxshmfence-dev \
+            ${SPIRV_PKGS}
           ARCH_INC="/usr/include/$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo x86_64-linux-gnu)"
           if [ ! -f /usr/include/X11/xshmfence.h ] && [ -f "$ARCH_INC/X11/xshmfence.h" ]; then
             sudo mkdir -p /usr/include/X11
