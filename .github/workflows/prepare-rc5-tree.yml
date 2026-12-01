@@ -1,138 +1,56 @@
-name: Prepare RC5 PanVK Tree
+name: Patch Tree Check
 
 on:
-  workflow_dispatch:
-    inputs:
-      csf_max:
-        description: "Maximum csf-v11 patch number to apply"
-        required: true
-        default: "233"
-        type: string
-      wip_max:
-        description: "Maximum jm-v7-wip patch number to apply (e.g. 0144 or 0175)"
-        required: true
-        default: "0144"
-        type: string
-      base_tag:
-        description: "Optional tag placed at the end of the base series (leave empty to skip)"
-        required: false
-        default: "rc5-base"
-        type: string
-      mesa_repo_url:
-        description: "Mesa repository URL (optional override)"
-        required: false
-        default: ""
-        type: string
-  push:
-    branches:
-      - main
+  pull_request:
     paths:
-      - "scripts/prepare-rc5-tree.sh"
-      - "patches/**"
       - "Sources.lock"
+      - "profiles/**"
+      - "patches/**"
+      - "scripts/prepare-rc5-tree.sh"
+      - "scripts/fetch-mesa.sh"
+  push:
+    branches: [main, master]
+    paths:
+      - "Sources.lock"
+      - "profiles/**"
+      - "patches/**"
+      - "scripts/prepare-rc5-tree.sh"
 
 jobs:
-  prepare-tree:
+  verify-mali-g52-tree:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout patch & script repository
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          path: work
           fetch-depth: 0
 
-      - name: Configure Git author for commits and git am
+      - name: Configure git identity for patch application
         run: |
-          git config --global user.name "PanVK CI Bot"
+          git config --global user.name "PanVK CI"
           git config --global user.email "ci@panvk.local"
 
-      - name: Checkout Mesa at pinned commit
-        env:
-          INPUT_MESA_REPO_URL: ${{ inputs.mesa_repo_url }}
-          VAR_MESA_REPO_URL: ${{ vars.MESA_REPO_URL }}
-          MESA_GIT_TOKEN: ${{ secrets.MESA_GIT_TOKEN }}
-        run: |
-          set -eu
-          MESA_DIR="${{ runner.temp }}/mesa-src"
-          MESA_WT="${{ runner.temp }}/mesa-rc5"
-          LOCK_FILE="${{ github.workspace }}/work/Sources.lock"
-
-          MESA_REPO_URL="${INPUT_MESA_REPO_URL:-${VAR_MESA_REPO_URL:-https://gitlab.freedesktop.org/mesa/mesa.git}}"
-          MESA_COMMIT="5a07217f034b3e50d8c7c7794f97a2df1742613b"
-          MESA_BRANCH="main"
-
-          if [ -f "$LOCK_FILE" ]; then
-            LOCK_REPO="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("mesaRepo",""))' "$LOCK_FILE")"
-            LOCK_COMMIT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("mesaCommit",""))' "$LOCK_FILE")"
-            LOCK_BRANCH="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("mesaBranch",""))' "$LOCK_FILE")"
-            if [ -z "$INPUT_MESA_REPO_URL" ] && [ -z "$VAR_MESA_REPO_URL" ] && [ -n "$LOCK_REPO" ]; then
-              MESA_REPO_URL="$LOCK_REPO"
-            fi
-            [ -n "$LOCK_COMMIT" ] && MESA_COMMIT="$LOCK_COMMIT"
-            [ -n "$LOCK_BRANCH" ] && MESA_BRANCH="$LOCK_BRANCH"
-          fi
-
-          rm -rf "$MESA_DIR" "$MESA_WT"
-          CLONE_URL="$MESA_REPO_URL"
-          if [ -n "$MESA_GIT_TOKEN" ]; then
-            CLONE_URL="$(printf '%s' "$MESA_REPO_URL" | sed -E "s#^(https?://)#\1x-access-token:${MESA_GIT_TOKEN}@#")"
-          fi
-
-          git clone --filter=blob:none --branch "$MESA_BRANCH" --single-branch --depth=200 "$CLONE_URL" "$MESA_DIR"
-          while ! git -C "$MESA_DIR" cat-file -e "${MESA_COMMIT}^{commit}" 2>/dev/null; do
-            echo "Commit $MESA_COMMIT not yet in shallow history, deepening..."
-            git -C "$MESA_DIR" fetch --deepen=500 origin "$MESA_BRANCH" || {
-              git -C "$MESA_DIR" fetch --unshallow origin "$MESA_BRANCH"
-              break
-            }
-          done
-
-          git -C "$MESA_DIR" checkout "$MESA_COMMIT"
-          git -C "$MESA_DIR" worktree add -B rc5-build "$MESA_WT" "$MESA_COMMIT"
-          echo "MESA_WT=$MESA_WT" >> "$GITHUB_ENV"
-
-      - name: Run prepare-rc5-tree.sh
-        env:
-          INPUT_CSF_MAX: ${{ inputs.csf_max }}
-          INPUT_WIP_MAX: ${{ inputs.wip_max }}
-          INPUT_BASE_TAG: ${{ inputs.base_tag }}
-        run: |
-          set -eu
-          CSF_MAX="${INPUT_CSF_MAX:-233}"
-          WIP_MAX="${INPUT_WIP_MAX:-0144}"
-          BASE_TAG="${INPUT_BASE_TAG:-}"
-
-          chmod +x "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh"
-
-          if [ -n "$BASE_TAG" ]; then
-            "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh" \
-              --mesa "$MESA_WT" \
-              --csf-max "$CSF_MAX" \
-              --wip-max "$WIP_MAX" \
-              --base-tag "$BASE_TAG"
-          else
-            "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh" \
-              --mesa "$MESA_WT" \
-              --csf-max "$CSF_MAX" \
-              --wip-max "$WIP_MAX"
-          fi
-
-      - name: Archive prepared tree metadata & patchlevel
-        if: always()
-        run: |
-          set -eu
-          OUT_DIR="${{ runner.temp }}/rc5-artifacts"
-          mkdir -p "$OUT_DIR"
-          if [ -n "${MESA_WT:-}" ] && [ -d "${MESA_WT:-}" ]; then
-            git -C "$MESA_WT" log -n 15 --oneline > "$OUT_DIR/recent-commits.txt" || true
-            git -C "$MESA_WT" rev-parse HEAD > "$OUT_DIR/head-sha.txt" || true
-            [ -f "$MESA_WT/.panvk-patchlevel" ] && cp "$MESA_WT/.panvk-patchlevel" "$OUT_DIR/panvk-patchlevel" || true
-          fi
-
-      - name: Upload diagnostics & patchlevel artifact
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Cache Mesa base repo
+        uses: actions/cache@v4
         with:
-          name: rc5-tree-prep-${{ github.run_id }}
-          path: ${{ runner.temp }}/rc5-artifacts/
-          if-no-files-found: ignore
+          path: /tmp/mesa-base
+          key: mesa-base-${{ hashFiles('Sources.lock') }}
+
+      - name: Fetch Mesa and prepare worktree
+        run: |
+          chmod +x ./scripts/fetch-mesa.sh ./scripts/prepare-rc5-tree.sh
+          ./scripts/fetch-mesa.sh /tmp/mesa-base
+          git -C /tmp/mesa-base worktree add --detach /tmp/mesa-g52-check 5a07217f
+
+      - name: Run strict patch series for Mali-G52
+        run: |
+          ./scripts/prepare-rc5-tree.sh \
+            --mesa /tmp/mesa-g52-check \
+            --csf-max 233 \
+            --wip-max 0144 \
+            --base-tag g52-base-check
+
+      - name: Cleanup temporary worktree
+        if: always()
+        run: |
+          git -C /tmp/mesa-base worktree remove --force /tmp/mesa-g52-check 2>/dev/null || true
