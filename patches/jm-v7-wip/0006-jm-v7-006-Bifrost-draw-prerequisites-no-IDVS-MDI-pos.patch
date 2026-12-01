@@ -122,7 +122,7 @@ index a045707..8954636 100644
        .drawIndirectFirstInstance = true,
        .depthClamp = true,
        .depthBiasClamp = true,
-@@ -994,11 +995,9 @@ panvk_per_arch(get_physical_device_properties)(
+@@ -997,11 +998,9 @@ panvk_per_arch(get_physical_device_properties)(
        .mipmapPrecisionBits = 8,
        /* Software limit. */
        .maxDrawIndexedIndexValue = UINT32_MAX,
