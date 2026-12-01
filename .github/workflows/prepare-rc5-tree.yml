@@ -88,6 +88,20 @@ jobs:
             --csf-max "${{ inputs.csf_max }}" \
             --wip-max "${{ inputs.wip_max }}"
 
+      - name: Inspect WSI path (temporary)
+        run: |
+          cd /tmp/mesa-build/src
+          echo "=== callers ==="
+          grep -rn "vk_android_get_ahb_layout\|u_gralloc_get_buffer_basic_info" . | grep -v "^./util/u_gralloc/u_gralloc_fallback.c"
+          echo "=== panvk_wsi.c 525-575 ==="
+          sed -n 525,575p panvk_wsi.c 2>/dev/null || sed -n 525,575p panfrost/vulkan/panvk_wsi.c
+
+      - name: Debug owned-ahb (temporary)
+        run: |
+          F=/tmp/mesa-build/src/vulkan/runtime/vk_android.c
+          sed -i 's|   if (!ahb \|\| ahb != vk_android_owned_ahb)|   mesa_logi("[P0A-V19-FULLPLANE] probe entry ahb=%p owned=%p", (void *)ahb, (const void *)vk_android_owned_ahb);\n   if (!ahb \|\| ahb != vk_android_owned_ahb)|' "$F"
+          grep -n "probe entry" "$F"
+
       - name: Check owned-ahb hook (temporary)
         run: |
           ls patches 2>/dev/null | grep -i "wsi\|017\|android" || true
