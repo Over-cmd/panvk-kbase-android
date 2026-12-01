@@ -55,24 +55,16 @@ jobs:
           set -eu
           MESA_DIR="${{ runner.temp }}/mesa-src"
           MESA_WT="${{ runner.temp }}/mesa-rc5"
+          LOCK_FILE="${{ github.workspace }}/work/Sources.lock"
 
           MESA_REPO_URL="${INPUT_MESA_REPO_URL:-${VAR_MESA_REPO_URL:-https://gitlab.freedesktop.org/mesa/mesa.git}}"
           MESA_COMMIT="5a07217f034b3e50d8c7c7794f97a2df1742613b"
           MESA_BRANCH="main"
 
-          if [ -f "${{ github.workspace }}/work/Sources.lock" ]; then
-            PARSED="$(python3 - <<'PY'
-import json
-with open("${{ github.workspace }}/work/Sources.lock", "r", encoding="utf-8") as f:
-    data = json.load(f)
-print(data.get("mesaRepo", "https://gitlab.freedesktop.org/mesa/mesa.git"))
-print(data.get("mesaCommit", "5a07217f034b3e50d8c7c7794f97a2df1742613b"))
-print(data.get("mesaBranch", "main"))
-PY
-)"
-            LOCK_REPO="$(printf '%s\n' "$PARSED" | sed -n '1p')"
-            LOCK_COMMIT="$(printf '%s\n' "$PARSED" | sed -n '2p')"
-            LOCK_BRANCH="$(printf '%s\n' "$PARSED" | sed -n '3p')"
+          if [ -f "$LOCK_FILE" ]; then
+            LOCK_REPO="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("mesaRepo",""))' "$LOCK_FILE")"
+            LOCK_COMMIT="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("mesaCommit",""))' "$LOCK_FILE")"
+            LOCK_BRANCH="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("mesaBranch",""))' "$LOCK_FILE")"
             if [ -z "$INPUT_MESA_REPO_URL" ] && [ -z "$VAR_MESA_REPO_URL" ] && [ -n "$LOCK_REPO" ]; then
               MESA_REPO_URL="$LOCK_REPO"
             fi
