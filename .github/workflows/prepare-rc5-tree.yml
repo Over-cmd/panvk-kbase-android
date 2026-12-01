@@ -36,13 +36,13 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          apt-cache search 'spirv-tools' || true
           SPIRV_PKGS="$(apt-cache search --names-only 'spirv-tools' | awk '{print $1}' | tr '\n' ' ')"
           echo "Installing SPIRV-Tools packages: ${SPIRV_PKGS:-none}"
           sudo apt-get install -y \
             meson ninja-build pkg-config cmake git curl unzip \
             python3-mako python3-yaml libdrm-dev glslang-tools \
-            zlib1g-dev libexpat1-dev libllvmspirvlib-22-dev ${SPIRV_PKGS}
+            zlib1g-dev libexpat1-dev libllvmspirvlib-22-dev \
+            libclang-22-dev ${SPIRV_PKGS}
 
       - name: Cache Android NDK
         id: cache-ndk
@@ -60,11 +60,16 @@ jobs:
           sudo mv /tmp/ndk-extract/android-ndk-r27c/* /opt/android-ndk/r27c/
           rm -rf /tmp/ndk.zip /tmp/ndk-extract
 
-      - name: Prepare patched Mesa tree
+      - name: Prepare patched Mesa tree from Sources.lock
         run: |
           chmod +x ./scripts/*.sh
           ./scripts/fetch-mesa.sh /tmp/mesa-base
-          git -C /tmp/mesa-base/mesa worktree add --detach /tmp/mesa-build HEAD
+          MESA_REF="$(grep -oE '[0-9a-f]{40}' Sources.lock | head -n1)"
+          if [ -z "$MESA_REF" ]; then
+            MESA_REF="$(git -C /tmp/mesa-base/mesa rev-parse HEAD)"
+          fi
+          echo "Using Mesa commit from Sources.lock: $MESA_REF"
+          git -C /tmp/mesa-base/mesa worktree add --detach /tmp/mesa-build "$MESA_REF"
           ./scripts/prepare-rc5-tree.sh \
             --mesa /tmp/mesa-build \
             --csf-max "${{ inputs.csf_max }}" \
