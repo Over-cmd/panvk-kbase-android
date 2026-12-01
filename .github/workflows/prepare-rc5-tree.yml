@@ -1,0 +1,108 @@
+name: Prepare RC5 PanVK Tree
+
+on:
+  workflow_dispatch:
+    inputs:
+      csf_max:
+        description: "Maximum csf-v11 patch number to apply"
+        required: true
+        default: "233"
+        type: string
+      wip_max:
+        description: "Maximum jm-v7-wip patch number to apply (e.g. 0144 or 0175)"
+        required: true
+        default: "0144"
+        type: string
+      base_tag:
+        description: "Optional tag placed at the end of the base series (leave empty to skip)"
+        required: false
+        default: "rc5-base"
+        type: string
+      mesa_repo_url:
+        description: "Mesa repository URL (if Mesa is a separate repo; leave empty if inside workspace)"
+        required: false
+        default: ""
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/prepare-rc5-tree.sh"
+      - "patches/**"
+
+jobs:
+  prepare-tree:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout patch & script repository
+        uses: actions/checkout@v4
+        with:
+          path: work
+          fetch-depth: 0
+
+      - name: Configure Git author for commits and git am
+        run: |
+          git config --global user.name "PanVK CI Bot"
+          git config --global user.email "ci@panvk.local"
+
+      - name: Checkout Mesa at 5a07217f
+        run: |
+          set -eu
+          MESA_DIR="${{ runner.temp }}/mesa-src"
+          MESA_WT="${{ runner.temp }}/mesa-rc5"
+
+          if [ -n "${{ inputs.mesa_repo_url }}" ]; then
+            git clone "${{ inputs.mesa_repo_url }}" "$MESA_DIR"
+            git -C "$MESA_DIR" checkout 5a07217f
+          elif [ -d "${{ github.workspace }}/work/mesa/.git" ]; then
+            MESA_DIR="${{ github.workspace }}/work/mesa"
+            git -C "$MESA_DIR" fetch --all --tags
+          else
+            echo "Set inputs.mesa_repo_url or place Mesa git repo at work/mesa" >&2
+            exit 1
+          fi
+
+          git -C "$MESA_DIR" worktree add -B rc5-build "$MESA_WT" 5a07217f
+          echo "MESA_WT=$MESA_WT" >> "$GITHUB_ENV"
+
+      - name: Run prepare-rc5-tree.sh
+        run: |
+          set -eu
+          CSF_MAX="${{ inputs.csf_max || '233' }}"
+          WIP_MAX="${{ inputs.wip_max || '0144' }}"
+          BASE_TAG="${{ inputs.base_tag || '' }}"
+
+          chmod +x "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh"
+
+          if [ -n "$BASE_TAG" ]; then
+            "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh" \
+              --mesa "$MESA_WT" \
+              --csf-max "$CSF_MAX" \
+              --wip-max "$WIP_MAX" \
+              --base-tag "$BASE_TAG"
+          else
+            "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh" \
+              --mesa "$MESA_WT" \
+              --csf-max "$CSF_MAX" \
+              --wip-max "$WIP_MAX"
+          fi
+
+      - name: Archive prepared tree metadata & patchlevel
+        if: always()
+        run: |
+          set -eu
+          OUT_DIR="${{ runner.temp }}/rc5-artifacts"
+          mkdir -p "$OUT_DIR"
+          if [ -n "${MESA_WT:-}" ] && [ -d "${MESA_WT:-}" ]; then
+            git -C "$MESA_WT" log -n 15 --oneline > "$OUT_DIR/recent-commits.txt" || true
+            git -C "$MESA_WT" rev-parse HEAD > "$OUT_DIR/head-sha.txt" || true
+            [ -f "$MESA_WT/.panvk-patchlevel" ] && cp "$MESA_WT/.panvk-patchlevel" "$OUT_DIR/panvk-patchlevel" || true
+          fi
+
+      - name: Upload diagnostics & patchlevel artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc5-tree-prep-${{ github.run_id }}
+          path: ${{ runner.temp }}/rc5-artifacts/
+          if-no-files-found: ignore
