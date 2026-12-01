@@ -106,12 +106,6 @@ jobs:
           PY
           grep -n "PANVK_AHB_PROBE_ANY" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
 
-      - name: Debug owned-ahb (temporary)
-        run: |
-          F=/tmp/mesa-build/src/vulkan/runtime/vk_android.c
-          sed -i 's|   if (!ahb \|\| ahb != vk_android_owned_ahb)|   mesa_logi("[P0A-V19-FULLPLANE] probe entry ahb=%p owned=%p", (void *)ahb, (const void *)vk_android_owned_ahb);\n   if (!ahb \|\| ahb != vk_android_owned_ahb)|' "$F"
-          grep -n "probe entry" "$F"
-
       - name: Enable shaderFloat16 on Bifrost v7
         run: |
           F=/tmp/mesa-build/src/panfrost/vulkan/panvk_vX_physical_device.c
