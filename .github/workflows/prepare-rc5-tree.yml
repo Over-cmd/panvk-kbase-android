@@ -10,7 +10,7 @@ on:
       version:
         description: "Package version"
         required: true
-        default: "v26.3.0"
+        default: "v26.3.0-dev"
       csf_max:
         description: "CSF_MAX limit"
         required: true
