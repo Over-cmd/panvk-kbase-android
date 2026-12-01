@@ -1,43 +1,57 @@
-name: Prepare RC5 PanVK Tree
+name: Build Mali-G52 RC5 Tree (Android)
 
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: "GPU profile name in profiles/ (e.g. mali-g52 or g52-jm)"
+        required: true
+        default: "mali-g52"
+        type: string
       csf_max:
-        description: "Maximum csf-v11 patch number to apply"
+        description: "Maximum csf-v11 patch number for prepare-rc5-tree.sh"
         required: true
         default: "233"
         type: string
       wip_max:
-        description: "Maximum jm-v7-wip patch number to apply (e.g. 0144 or 0175)"
+        description: "Maximum jm-v7-wip patch number for prepare-rc5-tree.sh"
         required: true
         default: "0144"
         type: string
       base_tag:
-        description: "Optional tag placed at the end of the base series (leave empty to skip)"
+        description: "Optional tag placed at the end of the base series"
         required: false
         default: "rc5-base"
         type: string
-      mesa_repo_url:
-        description: "Mesa repository URL (defaults to repository variable MESA_REPO_URL or upstream Mesa)"
+      run_rc5_prep:
+        description: "Run scripts/prepare-rc5-tree.sh before profile patch/build scripts"
         required: false
-        default: ""
-        type: string
+        default: true
+        type: boolean
   push:
     branches:
       - main
     paths:
-      - "scripts/prepare-rc5-tree.sh"
+      - "Sources.lock"
+      - "profiles/**"
       - "patches/**"
+      - "meson/**"
+      - "scripts/**"
 
 jobs:
-  prepare-tree:
+  build-android-g52:
     runs-on: ubuntu-latest
+    env:
+      PROFILE: ${{ inputs.profile || 'mali-g52' }}
+      CSF_MAX: ${{ inputs.csf_max || '233' }}
+      WIP_MAX: ${{ inputs.wip_max || '0144' }}
+      BASE_TAG: ${{ inputs.base_tag || 'rc5-base' }}
+      RUN_RC5_PREP: ${{ inputs.run_rc5_prep }}
+
     steps:
-      - name: Checkout patch & script repository
+      - name: Checkout repository with full history
         uses: actions/checkout@v4
         with:
-          path: work
           fetch-depth: 0
 
       - name: Configure Git author for commits and git am
@@ -45,78 +59,112 @@ jobs:
           git config --global user.name "PanVK CI Bot"
           git config --global user.email "ci@panvk.local"
 
-      - name: Checkout Mesa at 5a07217f034b3e50d8c7c7794f97a2df1742613b
-        env:
-          MESA_REPO_URL: ${{ inputs.mesa_repo_url || vars.MESA_REPO_URL || 'https://gitlab.freedesktop.org/mesa/mesa.git' }}
-          MESA_GIT_TOKEN: ${{ secrets.MESA_GIT_TOKEN }}
-          MESA_COMMIT: "5a07217f034b3e50d8c7c7794f97a2df1742613b"
-          MESA_BRANCH: "main"
+      - name: Install build & packaging dependencies
         run: |
           set -eu
-          MESA_DIR="${{ runner.temp }}/mesa-src"
-          MESA_WT="${{ runner.temp }}/mesa-rc5"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl git python3 python3-pip python3-mako python3-yaml \
+            ninja-build pkg-config cmake zip unzip tar xz-utils file
+          python3 -m pip install --break-system-packages meson || sudo apt-get install -y --no-install-recommends meson
 
-          if [ -d "${{ github.workspace }}/work/mesa/.git" ]; then
-            MESA_DIR="${{ github.workspace }}/work/mesa"
-            git -C "$MESA_DIR" fetch --all --tags
-          else
-            CLONE_URL="$MESA_REPO_URL"
-            if [ -n "$MESA_GIT_TOKEN" ]; then
-              CLONE_URL="$(printf '%s' "$MESA_REPO_URL" | sed -E "s#^(https?://)#\1x-access-token:${MESA_GIT_TOKEN}@#")"
+      - name: Fetch pinned sources via Sources.lock / fetch-mesa.sh
+        run: |
+          set -eu
+          chmod +x ./scripts/fetch-mesa.sh
+          ./scripts/fetch-mesa.sh
+
+      - name: Prepare universal RC5 tree (optional)
+        if: env.RUN_RC5_PREP == 'true'
+        run: |
+          set -eu
+          chmod +x ./scripts/prepare-rc5-tree.sh
+
+          MESA_SRC_DIR=""
+          for candidate in \
+            "${{ github.workspace }}/mesa" \
+            "${{ github.workspace }}/.mesa" \
+            "${{ github.workspace }}/src/mesa" \
+            "${{ runner.temp }}/mesa"; do
+            if [ -d "$candidate/.git" ]; then
+              MESA_SRC_DIR="$candidate"
+              break
             fi
-            # Clona solo la rama main sin blobs hasta descargarlo; profundiza si el commit es anterior
-            git clone --filter=blob:none --branch "$MESA_BRANCH" --single-branch --depth=200 "$CLONE_URL" "$MESA_DIR"
-            while ! git -C "$MESA_DIR" cat-file -e "${MESA_COMMIT}^{commit}" 2>/dev/null; do
-              echo "Commit $MESA_COMMIT not yet in shallow history, deepening..."
-              git -C "$MESA_DIR" fetch --deepen=500 origin "$MESA_BRANCH" || {
-                git -C "$MESA_DIR" fetch --unshallow origin "$MESA_BRANCH"
-                break
-              }
-            done
+          done
+
+          if [ -z "$MESA_SRC_DIR" ]; then
+            echo "No se encontró el repo clonado de Mesa tras fetch-mesa.sh; revisa la ruta en scripts/fetch-mesa.sh" >&2
+            exit 1
           fi
 
-          git -C "$MESA_DIR" checkout "$MESA_COMMIT"
-          git -C "$MESA_DIR" worktree add -B rc5-build "$MESA_WT" "$MESA_COMMIT"
-          echo "MESA_WT=$MESA_WT" >> "$GITHUB_ENV"
-
-      - name: Run prepare-rc5-tree.sh
-        run: |
-          set -eu
-          CSF_MAX="${{ inputs.csf_max || '233' }}"
-          WIP_MAX="${{ inputs.wip_max || '0144' }}"
-          BASE_TAG="${{ inputs.base_tag || '' }}"
-
-          chmod +x "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh"
+          MESA_WT="${{ runner.temp }}/mesa-rc5-$PROFILE"
+          rm -rf "$MESA_WT"
+          git -C "$MESA_SRC_DIR" worktree prune
+          git -C "$MESA_SRC_DIR" branch -D "rc5-$PROFILE" 2>/dev/null || true
+          git -C "$MESA_SRC_DIR" worktree add -b "rc5-$PROFILE" "$MESA_WT" 5a07217f
 
           if [ -n "$BASE_TAG" ]; then
-            "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh" \
+            ./scripts/prepare-rc5-tree.sh \
               --mesa "$MESA_WT" \
               --csf-max "$CSF_MAX" \
               --wip-max "$WIP_MAX" \
               --base-tag "$BASE_TAG"
           else
-            "${{ github.workspace }}/work/scripts/prepare-rc5-tree.sh" \
+            ./scripts/prepare-rc5-tree.sh \
               --mesa "$MESA_WT" \
               --csf-max "$CSF_MAX" \
               --wip-max "$WIP_MAX"
           fi
 
-      - name: Archive prepared tree metadata & patchlevel
-        if: always()
+          echo "MESA_RC5_WT=$MESA_WT" >> "$GITHUB_ENV"
+
+      - name: Apply profile patches
+        env:
+          MESA_DIR: ${{ env.MESA_RC5_WT }}
         run: |
           set -eu
-          OUT_DIR="${{ runner.temp }}/rc5-artifacts"
-          mkdir -p "$OUT_DIR"
-          if [ -n "${MESA_WT:-}" ] && [ -d "${MESA_WT:-}" ]; then
-            git -C "$MESA_WT" log -n 15 --oneline > "$OUT_DIR/recent-commits.txt" || true
-            git -C "$MESA_WT" rev-parse HEAD > "$OUT_DIR/head-sha.txt" || true
-            [ -f "$MESA_WT/.panvk-patchlevel" ] && cp "$MESA_WT/.panvk-patchlevel" "$OUT_DIR/panvk-patchlevel" || true
+          chmod +x ./scripts/apply-patches.sh
+          if [ -n "${MESA_DIR:-}" ]; then
+            ./scripts/apply-patches.sh --profile "$PROFILE" --mesa "$MESA_DIR" || ./scripts/apply-patches.sh --profile "$PROFILE"
+          else
+            ./scripts/apply-patches.sh --profile "$PROFILE"
           fi
 
-      - name: Upload diagnostics & patchlevel artifact
+      - name: Build Android binary for profile
+        env:
+          MESA_DIR: ${{ env.MESA_RC5_WT }}
+        run: |
+          set -eu
+          chmod +x ./scripts/build-android.sh
+          if [ -n "${MESA_DIR:-}" ]; then
+            ./scripts/build-android.sh --profile "$PROFILE" --mesa "$MESA_DIR" || ./scripts/build-android.sh --profile "$PROFILE"
+          else
+            ./scripts/build-android.sh --profile "$PROFILE"
+          fi
+
+      - name: Validate built Android Vulkan driver
+        run: |
+          set -eu
+          chmod +x ./scripts/validate-binary.sh
+          LIB_PATH="dist/android-${PROFILE}/libvulkan_panfrost.so"
+          if [ ! -f "$LIB_PATH" ]; then
+            LIB_PATH="$(find dist -name 'libvulkan_panfrost.so' | head -n 1)"
+          fi
+          [ -n "${LIB_PATH:-}" ] && [ -f "$LIB_PATH" ] || { echo "No se encontró libvulkan_panfrost.so" >&2; exit 1; }
+          ./scripts/validate-binary.sh --abi android "$LIB_PATH"
+
+      - name: Package Android ADPKG artifact
+        run: |
+          set -eu
+          chmod +x ./scripts/package-android-adpkg.sh
+          ./scripts/package-android-adpkg.sh --profile "$PROFILE"
+
+      - name: Upload Android driver & ADPKG artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rc5-tree-prep-${{ github.run_id }}
-          path: ${{ runner.temp }}/rc5-artifacts/
+          name: panvk-android-${{ env.PROFILE }}-${{ github.run_id }}
+          path: |
+            dist/
+            worklogs/
           if-no-files-found: ignore
