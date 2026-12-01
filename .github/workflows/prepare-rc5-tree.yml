@@ -36,10 +36,13 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
+          apt-cache search 'spirv-tools' || true
+          SPIRV_PKGS="$(apt-cache search --names-only 'spirv-tools' | awk '{print $1}' | tr '\n' ' ')"
+          echo "Installing SPIRV-Tools packages: ${SPIRV_PKGS:-none}"
           sudo apt-get install -y \
             meson ninja-build pkg-config cmake git curl unzip \
             python3-mako python3-yaml libdrm-dev glslang-tools \
-            zlib1g-dev libexpat1-dev libllvmspirvlib-22-dev spirv-tools
+            zlib1g-dev libexpat1-dev libllvmspirvlib-22-dev ${SPIRV_PKGS}
 
       - name: Cache Android NDK
         id: cache-ndk
