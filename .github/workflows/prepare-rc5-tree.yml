@@ -88,23 +88,38 @@ jobs:
             --csf-max "${{ inputs.csf_max }}" \
             --wip-max "${{ inputs.wip_max }}"
 
-      - name: Allow linear probe on wrapper AHBs
+      - name: Probe tweaks (any AHB, BGRA8)
         run: |
           python3 - <<'PY'
           p = "/tmp/mesa-build/src/vulkan/runtime/vk_android.c"
           s = open(p).read()
+
           old = ("   if (!ahb || ahb != vk_android_owned_ahb)\n"
                  "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;")
           new = ("   if (!ahb)\n"
                  "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;\n"
                  "   if (ahb != vk_android_owned_ahb && !getenv(\"PANVK_AHB_PROBE_ANY\"))\n"
                  "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;")
-          assert old in s, "owned-ahb check not found"
+          assert old in s, "owned check not found"
           s = s.replace(old, new)
+
+          old = ("        d->format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM) ||")
+          new = ("        d->format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM &&\n"
+                 "        d->format != 5 /* HAL BGRA_8888 */) ||")
+          assert old in s, "format check not found"
+          s = s.replace(old, new)
+
+          old = "   if (!h || h->numFds < 1 || max_planes < 1 || d->layers != 1 ||"
+          new = ("   mesa_logi(\"[P0A-V19-FULLPLANE] probe desc fmt=%u usage=0x%llx layers=%u fds=%d\",\n"
+                 "             d->format, (unsigned long long)d->usage, d->layers, h ? h->numFds : -1);\n"
+                 + old)
+          assert old in s, "desc check not found"
+          s = s.replace(old, new, 1)
+
           s = s.replace("#include <unistd.h>\n", "#include <stdlib.h>\n#include <unistd.h>\n", 1)
           open(p, "w").write(s)
           PY
-          grep -n "PANVK_AHB_PROBE_ANY" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
+          grep -n "PANVK_AHB_PROBE_ANY\|HAL BGRA_8888\|probe desc" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
 
       - name: Enable shaderFloat16 on Bifrost v7
         run: |
