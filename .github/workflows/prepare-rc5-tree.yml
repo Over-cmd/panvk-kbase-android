@@ -88,6 +88,11 @@ jobs:
             --csf-max "${{ inputs.csf_max }}" \
             --wip-max "${{ inputs.wip_max }}"
 
+      - name: Check owned-ahb hook (temporary)
+        run: |
+          ls patches 2>/dev/null | grep -i "wsi\|017\|android" || true
+          grep -rn "vk_android_set_owned_ahb" /tmp/mesa-build/src
+
       - name: Enable shaderFloat16 on Bifrost v7
         run: |
           F=/tmp/mesa-build/src/panfrost/vulkan/panvk_vX_physical_device.c
