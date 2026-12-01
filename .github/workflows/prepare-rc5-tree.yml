@@ -88,6 +88,13 @@ jobs:
             --csf-max "${{ inputs.csf_max }}" \
             --wip-max "${{ inputs.wip_max }}"
 
+      - name: Enable shaderFloat16 on Bifrost v7
+        run: |
+          F=/tmp/mesa-build/src/panfrost/vulkan/panvk_vX_physical_device.c
+          sed -i 's/\.shaderFloat16 = PAN_ARCH >= 10,/.shaderFloat16 = PAN_ARCH >= 10 || PAN_ARCH == 7,/' "$F"
+          grep -n 'shaderFloat16' "$F"
+          grep -q 'PAN_ARCH == 7' "$F" || { echo "shaderFloat16 patch not applied"; exit 1; }
+
       - name: Build, validate and package for Android
         env:
           MESA: /tmp/mesa-build
