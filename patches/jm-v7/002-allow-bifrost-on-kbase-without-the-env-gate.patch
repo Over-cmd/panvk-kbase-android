@@ -6,11 +6,6 @@ Purpose: drop the PAN_I_WANT_A_BROKEN_VULKAN_DRIVER gate for v6/v7 in
 panvk_physical_device_init_kbase() only (the DRM path keeps it) and log a
 warning that Bifrost support is experimental instead. Lets testers create a
 device and get a PanProbe baseline. v9+ cases are unchanged.
-
-Also sets shaderFloat16 on v7 (Bifrost G52): wrappers that force-enable it
-whenever VK_KHR_shader_float16_int8 is exposed otherwise get
-VK_ERROR_FEATURE_NOT_PRESENT (-8) from vkCreateDevice. Kept as a single
-line so later patches touching this file do not drift.
 Source/Reference: JimVulkan/mali-panvk (MIT, warns and continues on v6/v7)
 Tested GPU: build-checked (universal Android build v6-v14); not run on a Bifrost device
 Tested Kbase UAPI: none
@@ -19,9 +14,8 @@ Dependencies: jm-v7 001
 Validation test: vkCreateDevice on a G52 MC2 / G76 (pending)
 
 ---
- src/panfrost/vulkan/panvk_physical_device.c    | 9 ++-------
- src/panfrost/vulkan/panvk_vX_physical_device.c | 2 +-
- 2 files changed, 3 insertions(+), 8 deletions(-)
+ src/panfrost/vulkan/panvk_physical_device.c | 9 ++-------
+ 1 file changed, 2 insertions(+), 7 deletions(-)
 
 diff --git a/src/panfrost/vulkan/panvk_physical_device.c b/src/panfrost/vulkan/panvk_physical_device.c
 --- a/src/panfrost/vulkan/panvk_physical_device.c
@@ -42,11 +36,3 @@ diff --git a/src/panfrost/vulkan/panvk_physical_device.c b/src/panfrost/vulkan/p
        break;
  
     case 9: /* Valhall JM over kbase job atoms (jm-v9 series) */
-diff --git a/src/panfrost/vulkan/panvk_vX_physical_device.c b/src/panfrost/vulkan/panvk_vX_physical_device.c
---- a/src/panfrost/vulkan/panvk_vX_physical_device.c
-+++ b/src/panfrost/vulkan/panvk_vX_physical_device.c
-@@ -401,3 +401,3 @@
-       .shaderSharedInt64Atomics = PAN_ARCH >= 9,
--      .shaderFloat16 = PAN_ARCH >= 10,
-+      .shaderFloat16 = PAN_ARCH >= 10 || PAN_ARCH == 7, /* v7: wrappers force fp16 */
-       .shaderInt8 = true,
