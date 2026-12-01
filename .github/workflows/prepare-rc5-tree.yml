@@ -6,7 +6,7 @@ on:
       profile:
         description: "GPU profile name in profiles/"
         required: true
-        default: "mali-g52"
+        default: "g52-v7-jm"
       csf_max:
         description: "CSF_MAX limit"
         required: true
