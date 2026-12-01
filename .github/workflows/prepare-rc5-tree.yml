@@ -36,7 +36,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson ninja-build pkg-config cmake git curl unzip
+          sudo apt-get install -y meson ninja-build pkg-config cmake git curl unzip python3-mako python3-yaml
 
       - name: Cache Android NDK
         id: cache-ndk
@@ -58,7 +58,7 @@ jobs:
         run: |
           chmod +x ./scripts/*.sh
           ./scripts/fetch-mesa.sh /tmp/mesa-base
-          git -C /tmp/mesa-base worktree add --detach /tmp/mesa-build 5a07217f
+          git -C /tmp/mesa-base/mesa worktree add --detach /tmp/mesa-build HEAD
           ./scripts/prepare-rc5-tree.sh \
             --mesa /tmp/mesa-build \
             --csf-max "${{ inputs.csf_max }}" \
@@ -80,3 +80,8 @@ jobs:
           path: |
             dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
             dist/android-${{ inputs.profile }}/*.adpkg
+
+      - name: Cleanup worktree
+        if: always()
+        run: |
+          git -C /tmp/mesa-base/mesa worktree remove --force /tmp/mesa-build 2>/dev/null || true
