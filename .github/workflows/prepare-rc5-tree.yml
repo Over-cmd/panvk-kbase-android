@@ -72,11 +72,14 @@ jobs:
         run: |
           chmod +x ./scripts/*.sh
           ./scripts/fetch-mesa.sh /tmp/mesa-base
+          git -C /tmp/mesa-base/mesa worktree remove --force /tmp/mesa-build 2>/dev/null || true
+          rm -rf /tmp/mesa-build
           MESA_REF="$(grep -oE '[0-9a-f]{40}' Sources.lock | head -n1)"
           if [ -z "$MESA_REF" ]; then
-            MESA_REF="$(git -C /tmp/mesa-base/mesa rev-parse HEAD)"
+            MESA_REF="5a07217f"
           fi
-          echo "Using Mesa commit from Sources.lock: $MESA_REF"
+          git -C /tmp/mesa-base/mesa fetch --all --tags 2>/dev/null || true
+          echo "Using Mesa ref: $MESA_REF"
           git -C /tmp/mesa-base/mesa worktree add --detach /tmp/mesa-build "$MESA_REF"
           ./scripts/prepare-rc5-tree.sh \
             --mesa /tmp/mesa-build \
