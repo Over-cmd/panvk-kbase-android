@@ -20,6 +20,7 @@ if command -v apt-get >/dev/null 2>&1; then
   else
     LIBCLC_PKG="$(apt-cache pkgnames '^libclc-[0-9]+-dev$' | sort -V | tail -n 1 || true)"
   fi
+  echo "Using libclc package: ${LIBCLC_PKG:-none}"
 
   sudo apt-get install -y \
     ninja-build \
