@@ -99,13 +99,13 @@ export PATH="$(dirname "$SDKMANAGER_BIN"):$PATH"
 yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
 "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --install "ndk;29.0.14206865"
 
-HOST_PC_DIRS="/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig"
 
 cat <<EOF > "$PKG_WRAPPER"
 #!/usr/bin/env bash
 export PKG_CONFIG_DIR=""
-export PKG_CONFIG_LIBDIR="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$HOST_PC_DIRS"
-export PKG_CONFIG_SYSROOT_DIR=""
+export PKG_CONFIG_LIBDIR="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
 exec pkg-config "\$@"
 EOF
 chmod +x "$PKG_WRAPPER"
@@ -179,6 +179,7 @@ meson setup build-android "$SRC_DIR" \
   -Dmesa-clc=system \
   -Dprecomp-compiler=system \
   -Dllvm=disabled \
+  -Dzstd=disabled \
   -Dglx=disabled \
   -Degl=disabled \
   -Dgbm=disabled
