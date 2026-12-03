@@ -36,16 +36,31 @@ rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR/lib/arm64-v8a" "$STAGE_DIR/icd"
 
 cp -f "dist/libvulkan_panfrost.so" "$STAGE_DIR/lib/arm64-v8a/libvulkan_panfrost.so"
+
+ICD_REL=""
 if [ -n "$ICD_JSON" ] && [ -f "$ICD_JSON" ]; then
-  cp -f "$ICD_JSON" "$STAGE_DIR/icd/$(basename "$ICD_JSON")"
-  cp -f "$ICD_JSON" "dist/$(basename "$ICD_JSON")"
+  ICD_BASENAME="$(basename "$ICD_JSON")"
+  cp -f "$ICD_JSON" "$STAGE_DIR/icd/${ICD_BASENAME}"
+  cp -f "$ICD_JSON" "dist/${ICD_BASENAME}"
+  ICD_REL="icd/${ICD_BASENAME}"
 fi
 
-ZIP_NAME="PanVK-G52-${VERSION}-${FLAVOR}.zip"
-MANIFEST_NAME="PanVK-G52-${VERSION}-${FLAVOR}-MANIFEST.txt"
-SUMS_NAME="SHA256SUMS.txt"
+BUILT_UTC="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
-rm -f "$ZIP_NAME" "$MANIFEST_NAME" "$SUMS_NAME"
+cat <<EOF > "$STAGE_DIR/meta.json"
+{
+  "schemaVersion": 1,
+  "name": "PanVK Mali-G52 (${FLAVOR})",
+  "description": "Mesa PanVK Vulkan driver for Mali-G52 (${FLAVOR})",
+  "driverVersion": "${VERSION}",
+  "flavor": "${FLAVOR}",
+  "abi": "arm64-v8a",
+  "androidApi": 29,
+  "library": "lib/arm64-v8a/libvulkan_panfrost.so",
+  "icd": "${ICD_REL}",
+  "builtAtUtc": "${BUILT_UTC}"
+}
+EOF
 
 cat <<EOF > "$STAGE_DIR/README.txt"
 Driver: Mesa PanVK (Mali-G52)
@@ -53,6 +68,12 @@ Flavor: ${FLAVOR}
 Version: ${VERSION}
 ABI: arm64-v8a (aarch64-linux-android29)
 EOF
+
+ZIP_NAME="PanVK-G52-${VERSION}-${FLAVOR}.zip"
+MANIFEST_NAME="PanVK-G52-${VERSION}-${FLAVOR}-MANIFEST.txt"
+SUMS_NAME="SHA256SUMS.txt"
+
+rm -f "$ZIP_NAME" "$MANIFEST_NAME" "$SUMS_NAME"
 
 (
   cd "$STAGE_DIR"
@@ -64,7 +85,7 @@ EOF
   echo "Version: ${VERSION}"
   echo "Flavor: ${FLAVOR}"
   echo "Target: aarch64-linux-android29 (arm64-v8a)"
-  echo "Built at (UTC): $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+  echo "Built at (UTC): ${BUILT_UTC}"
   echo ""
   echo "Files inside ${ZIP_NAME}:"
   zipinfo -1 "$ZIP_NAME" | sort
