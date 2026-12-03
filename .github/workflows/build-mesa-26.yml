@@ -29,11 +29,14 @@ jobs:
             bison
           pip3 install --break-system-packages meson mako pyyaml
 
-      - name: Setup Android NDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
       - name: Install NDK
         run: |
+          yes | sdkmanager --licenses
           sdkmanager --install "ndk;29.0.14206865"
 
       - name: Build Mesa PanVK with kbase
@@ -63,7 +66,6 @@ jobs:
           endian = 'little'
           EOF
 
-          # Si el código fuente de Mesa está en una subcarpeta (p. ej. ./mesa o ./src), ajústalo aquí
           SRC_DIR="."
           if [ -d "mesa/src" ]; then
             SRC_DIR="mesa"
