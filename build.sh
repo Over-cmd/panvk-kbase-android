@@ -13,66 +13,8 @@ PKG_WRAPPER="/tmp/aarch64-linux-android-pkg-config"
 echo "==> Installing system & Python dependencies..."
 if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
-
-  LLVM_PKGS=""
-  for pkg in llvm-21 llvm-21-dev; do
-    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-      LLVM_PKGS="$LLVM_PKGS $pkg"
-    fi
-  done
-  [ -n "$LLVM_PKGS" ] || LLVM_PKGS="llvm llvm-dev"
-  echo "Using LLVM packages:${LLVM_PKGS}"
-
-  SPIRVLIB_PKG=""
-  for pkg in $(apt-cache pkgnames 2>/dev/null | grep -E '^(libllvmspirvlib|libspirv-llvm-translator)-(1[5-9]|20|21)\b.*-dev$' | sort -Vr || true); do
-    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-      SPIRVLIB_PKG="$pkg"
-      break
-    fi
-  done
-  if [ -z "$SPIRVLIB_PKG" ]; then
-    cand_base="$(apt-cache policy libllvmspirvlib-dev 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-    if [ -n "$cand_base" ] && [ "$cand_base" != "(none)" ]; then
-      SPIRVLIB_PKG="libllvmspirvlib-dev"
-    fi
-  fi
-  echo "Using LLVMSPIRVLib package: ${SPIRVLIB_PKG:-none}"
-
-  SPIRVTOOLS_DEV_PKG=""
-  for pkg in spirv-tools-dev $(apt-cache pkgnames 2>/dev/null | grep -E '^(spirv-tools|libspirv-tools).*-dev$' | sort -Vr || true); do
-    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-      SPIRVTOOLS_DEV_PKG="$pkg"
-      break
-    fi
-  done
-  echo "Using SPIRV-Tools dev package: ${SPIRVTOOLS_DEV_PKG:-none}"
-
-  CLANG_VER_PKG=""
-  for pkg in libclang-21-dev $(apt-cache pkgnames '^libclang-(1[5-9]|20|21)-dev$' 2>/dev/null | sort -Vr || true); do
-    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-      CLANG_VER_PKG="$pkg"
-      break
-    fi
-  done
-  echo "Using versioned libclang dev package: ${CLANG_VER_PKG:-none}"
-
-  CLANG_CPP_VER_PKG=""
-  for pkg in libclang-cpp21-dev $(apt-cache pkgnames '^libclang-cpp(1[5-9]|20|21)-dev$' 2>/dev/null | sort -Vr || true); do
-    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-      CLANG_CPP_VER_PKG="$pkg"
-      break
-    fi
-  done
-  echo "Using versioned libclang-cpp dev package: ${CLANG_CPP_VER_PKG:-none}"
-
-  sudo apt-get remove -y libllvmspirvlib-22-dev 2>/dev/null || true
-
   sudo apt-get install -y \
+    build-essential \
     ninja-build \
     python3-pip \
     python3-setuptools \
@@ -86,15 +28,15 @@ if command -v apt-get >/dev/null 2>&1; then
     cmake \
     unzip \
     curl \
-    ${LLVM_PKGS} \
-    ${CLANG_VER_PKG:+$CLANG_VER_PKG} \
-    ${CLANG_CPP_VER_PKG:+$CLANG_CPP_VER_PKG} \
-    ${SPIRVLIB_PKG:+$SPIRVLIB_PKG} \
-    ${SPIRVTOOLS_DEV_PKG:+$SPIRVTOOLS_DEV_PKG}
+    libelf-dev \
+    llvm \
+    llvm-dev \
+    libclang-dev \
+    libclang-cpp-dev
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
-  pip3 install --break-system-packages meson mako pyyaml
+  pip3 install --break-system-packages meson mako pyyaml packaging
 fi
 
 echo "==> Ensuring Android sdkmanager & NDK..."
@@ -117,12 +59,6 @@ export PATH="$(dirname "$SDKMANAGER_BIN"):$PATH"
 yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
 "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --install "ndk;29.0.14206865"
 
-LLVM_CONFIG_BIN="$(command -v llvm-config-21 || command -v llvm-config || true)"
-if [ -z "$LLVM_CONFIG_BIN" ]; then
-  LLVM_CONFIG_BIN="$(find /usr/bin -name 'llvm-config*' | sort -V | tail -n 1 || true)"
-fi
-echo "Using llvm-config: ${LLVM_CONFIG_BIN:-none}"
-
 HOST_PC_DIRS="/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
 
 cat <<EOF > "$PKG_WRAPPER"
@@ -141,7 +77,6 @@ cpp = '$TOOLCHAIN/bin/${TARGET}-clang++'
 ar = '$TOOLCHAIN/bin/llvm-ar'
 strip = '$TOOLCHAIN/bin/llvm-strip'
 pkg-config = '$PKG_WRAPPER'
-${LLVM_CONFIG_BIN:+llvm-config = '$LLVM_CONFIG_BIN'}
 
 [host_machine]
 system = 'android'
@@ -162,12 +97,33 @@ meson setup /tmp/build-libdrm /tmp/libdrm-src \
   -Dtests=false
 ninja -C /tmp/build-libdrm install
 
-echo "==> Building Mesa PanVK (kbase)..."
 SRC_DIR="."
 if [ -d "mesa/src" ]; then
   SRC_DIR="mesa"
 fi
 
+echo "==> Building host tools (mesa_clc, vtn_bindgen2, panfrost_compile)..."
+rm -rf /tmp/build-host
+meson setup /tmp/build-host "$SRC_DIR" \
+  -Dbuildtype=release \
+  -Dplatforms=[] \
+  -Dgallium-drivers=[] \
+  -Dvulkan-drivers=[] \
+  -Dtools=panfrost \
+  -Dprecomp-compiler=enabled \
+  -Dinstall-precomp-compiler=true \
+  -Dllvm=enabled \
+  -Dmesa-clc=enabled \
+  -Dinstall-mesa-clc=true
+
+ninja -C /tmp/build-host \
+  src/compiler/clc/mesa_clc \
+  src/compiler/spirv/vtn_bindgen2 \
+  src/panfrost/clc/panfrost_compile
+
+export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$PATH"
+
+echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64..."
 rm -rf build-android
 meson setup build-android "$SRC_DIR" \
   --cross-file "$CROSS_FILE" \
@@ -180,7 +136,9 @@ meson setup build-android "$SRC_DIR" \
   -Dpanfrost-kmds=kbase \
   -Dpanfrost-rust=false \
   -Dvulkan-icd-dir=share/vulkan/icd.d \
-  -Dmesa-clc=auto \
+  -Dmesa-clc=system \
+  -Dprecomp-compiler=system \
+  -Dllvm=disabled \
   -Dglx=disabled \
   -Degl=disabled \
   -Dgbm=disabled
