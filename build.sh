@@ -30,7 +30,10 @@ if command -v apt-get >/dev/null 2>&1; then
   echo "Using libclc package: ${LIBCLC_PKG:-none}"
 
   SPIRVLIB_PKG=""
-  for candidate in libllvmspirvlib-dev $(apt-cache pkgnames 'libllvmspirvlib*' 2>/dev/null | grep -E 'dev$' | sort -Vr); do
+  for candidate in \
+    libllvmspirvlib-dev \
+    $(apt-cache pkgnames 2>/dev/null | grep -E '^(libllvmspirvlib|libspirv-llvm-translator).*-dev$' | sort -Vr || true)
+  do
     cand="$(apt-cache policy "$candidate" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
     if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
       SPIRVLIB_PKG="$candidate"
@@ -38,6 +41,10 @@ if command -v apt-get >/dev/null 2>&1; then
     fi
   done
   echo "Using LLVMSPIRVLib package: ${SPIRVLIB_PKG:-none}"
+  if [ -z "$SPIRVLIB_PKG" ]; then
+    echo "Matching spirv/llvm packages in apt:"
+    apt-cache pkgnames 2>/dev/null | grep -iE 'spirv.*llvm|llvm.*spirv' | sort || true
+  fi
 
   sudo apt-get install -y \
     ninja-build \
