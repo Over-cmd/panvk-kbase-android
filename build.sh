@@ -13,6 +13,23 @@ PKG_WRAPPER="/tmp/aarch64-linux-android-pkg-config"
 echo "==> Installing system & Python dependencies..."
 if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
+
+  HOST_EXTRA_PKGS=""
+  for pkg in \
+    libllvmspirvlib-22-dev \
+    libllvmspirvlib-dev \
+    libclc-22-dev \
+    libclc-dev \
+    libclang-22-dev \
+    libclang-cpp22-dev
+  do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      HOST_EXTRA_PKGS="$HOST_EXTRA_PKGS $pkg"
+    fi
+  done
+  echo "Detected optional host LLVM/SPIR-V packages:${HOST_EXTRA_PKGS:- none}"
+
   sudo apt-get install -y \
     build-essential \
     ninja-build \
@@ -32,7 +49,8 @@ if command -v apt-get >/dev/null 2>&1; then
     llvm \
     llvm-dev \
     libclang-dev \
-    libclang-cpp-dev
+    libclang-cpp-dev \
+    ${HOST_EXTRA_PKGS}
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
