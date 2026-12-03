@@ -4,6 +4,7 @@ set -euo pipefail
 NDK="${NDK:-/usr/local/lib/android/sdk/ndk/29.0.14206865}"
 API="${API:-29}"
 SYSROOT="${SYSROOT:-/tmp/android-sysroot}"
+SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 TARGET="aarch64-linux-android${API}"
 CROSS_FILE="/tmp/android-aarch64.ini"
@@ -24,6 +25,8 @@ if command -v apt-get >/dev/null 2>&1; then
     bison \
     git \
     cmake \
+    unzip \
+    curl \
     llvm \
     llvm-dev \
     libclang-dev \
@@ -34,6 +37,26 @@ fi
 if command -v pip3 >/dev/null 2>&1; then
   pip3 install --break-system-packages meson mako pyyaml
 fi
+
+echo "==> Ensuring Android sdkmanager & NDK..."
+mkdir -p "$SDK_ROOT"
+export ANDROID_SDK_ROOT="$SDK_ROOT"
+export ANDROID_HOME="$SDK_ROOT"
+
+SDKMANAGER_BIN="$(find "$SDK_ROOT" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)"
+if [ -z "$SDKMANAGER_BIN" ]; then
+  CMDLINE_ZIP="/tmp/commandlinetools-linux.zip"
+  curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$CMDLINE_ZIP"
+  mkdir -p "$SDK_ROOT/cmdline-tools/latest"
+  unzip -q "$CMDLINE_ZIP" -d "$SDK_ROOT/cmdline-tools/tmp"
+  mv "$SDK_ROOT/cmdline-tools/tmp/cmdline-tools/"* "$SDK_ROOT/cmdline-tools/latest/"
+  rm -rf "$SDK_ROOT/cmdline-tools/tmp" "$CMDLINE_ZIP"
+  SDKMANAGER_BIN="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+fi
+
+export PATH="$(dirname "$SDKMANAGER_BIN"):$PATH"
+yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+"$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --install "ndk;29.0.14206865"
 
 LLVM_CONFIG_BIN="$(command -v llvm-config || true)"
 if [ -z "$LLVM_CONFIG_BIN" ]; then
