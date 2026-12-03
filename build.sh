@@ -15,10 +15,17 @@ if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
 
   LIBCLC_PKG=""
-  if apt-cache show libclc-dev >/dev/null 2>&1; then
+  CANDIDATE_DEV="$(apt-cache policy libclc-dev 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+  if [ -n "$CANDIDATE_DEV" ] && [ "$CANDIDATE_DEV" != "(none)" ]; then
     LIBCLC_PKG="libclc-dev"
   else
-    LIBCLC_PKG="$(apt-cache pkgnames '^libclc-[0-9]+-dev$' | sort -V | tail -n 1 || true)"
+    for pkg in $(apt-cache pkgnames '^libclc-[0-9]+-dev$' | sort -Vr); do
+      cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+      if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+        LIBCLC_PKG="$pkg"
+        break
+      fi
+    done
   fi
   echo "Using libclc package: ${LIBCLC_PKG:-none}"
 
