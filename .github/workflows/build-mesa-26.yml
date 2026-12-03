@@ -41,10 +41,11 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager --install "ndk;29.0.14206865"
 
-      - name: Build Mesa PanVK with kbase
+      - name: Build libdrm for Android arm64
         env:
           NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
           API: 29
+          SYSROOT: /tmp/android-sysroot
         run: |
           TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64
           TARGET=aarch64-linux-android$API
@@ -68,6 +69,23 @@ jobs:
           endian = 'little'
           EOF
 
+          git clone --depth 1 https://gitlab.freedesktop.org/mesa/drm.git /tmp/libdrm-src
+          meson setup /tmp/build-libdrm /tmp/libdrm-src \
+            --cross-file /tmp/android-aarch64.ini \
+            --prefix="$SYSROOT" \
+            -Dbuildtype=release \
+            -Dudev=false \
+            -Dvalgrind=disabled \
+            -Dtests=false
+          ninja -C /tmp/build-libdrm install
+
+      - name: Build Mesa PanVK with kbase
+        env:
+          NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
+          API: 29
+          SYSROOT: /tmp/android-sysroot
+          PKG_CONFIG_PATH: /tmp/android-sysroot/lib/aarch64-linux-android/pkgconfig:/tmp/android-sysroot/lib/pkgconfig
+        run: |
           SRC_DIR="."
           if [ -d "mesa/src" ]; then
             SRC_DIR="mesa"
@@ -88,8 +106,7 @@ jobs:
             -Dmesa-clc=auto \
             -Dglx=disabled \
             -Degl=disabled \
-            -Dgbm=disabled \
-            -Dallow-fallback-for=libdrm
+            -Dgbm=disabled
 
           ninja -C build-android
 
