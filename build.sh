@@ -55,6 +55,7 @@ if command -v apt-get >/dev/null 2>&1; then
     pkg-config \
     glslang-tools \
     spirv-tools \
+    libspirv-tools-dev \
     flex \
     bison \
     git \
