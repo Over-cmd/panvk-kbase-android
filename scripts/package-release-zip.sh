@@ -1,106 +1,113 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
+# package-release-zip.sh — Package PanVK Mali-G52 driver for AdrenoTools / Winlator
+# Usage: ./scripts/package-release-zip.sh [--flavor <flavor>] [--so <path>] [--version <ver>] [--out-dir <dir>]
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FLAVOR="kbase"
+SO_PATH=""
 VERSION="mesa-26.3.0-kbase"
+OUT_DIR="$ROOT"
 
-while [[ $# -gt 0 ]]; do
+while [ $# -gt 0 ]; do
   case "$1" in
     --flavor)
       FLAVOR="$2"
+      shift 2
+      ;;
+    --so)
+      SO_PATH="$2"
       shift 2
       ;;
     --version)
       VERSION="$2"
       shift 2
       ;;
+    --out-dir)
+      OUT_DIR="$2"
+      shift 2
+      ;;
     *)
-      echo "Unknown argument: $1" >&2
+      echo "Unknown option: $1" >&2
       exit 1
       ;;
   esac
 done
 
-DRIVER_SO="$(find build-android dist -name "libvulkan_panfrost.so" -type f 2>/dev/null | head -n 1 || true)"
-if [ -z "$DRIVER_SO" ] || [ ! -f "$DRIVER_SO" ]; then
-  echo "ERROR: libvulkan_panfrost.so not found in build-android/ or dist/" >&2
+if [ -z "$SO_PATH" ]; then
+  for candidate in \
+    "$ROOT/dist/libvulkan_panfrost.so" \
+    "$ROOT/build-android/src/panfrost/vulkan/libvulkan_panfrost.so" \
+    "$ROOT/build/src/panfrost/vulkan/libvulkan_panfrost.so"
+  do
+    if [ -f "$candidate" ]; then
+      SO_PATH="$candidate"
+      break
+    fi
+  done
+fi
+
+if [ -z "$SO_PATH" ] || [ ! -f "$SO_PATH" ]; then
+  echo "Error: Driver binary not found (checked dist/, build-android/, build/)" >&2
   exit 1
 fi
 
-mkdir -p dist
-cp -f "$DRIVER_SO" "dist/libvulkan_panfrost.so"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
 
-ICD_JSON="$(find build-android dist -name "*panfrost*icd*.json" -type f 2>/dev/null | head -n 1 || true)"
-STAGE_DIR="/tmp/panvk-stage-${FLAVOR}"
-rm -rf "$STAGE_DIR"
-mkdir -p "$STAGE_DIR/lib/arm64-v8a" "$STAGE_DIR/icd"
+echo "==> Packaging PanVK Mali-G52 [$FLAVOR] version $VERSION"
+echo "==> Driver source: $SO_PATH"
 
-LIB_REL="lib/arm64-v8a/libvulkan_panfrost.so"
-cp -f "dist/libvulkan_panfrost.so" "$STAGE_DIR/${LIB_REL}"
-LIB_SHA256="$(sha256sum "dist/libvulkan_panfrost.so" | awk '{print $1}')"
+cp "$SO_PATH" "$STAGE/libvulkan_panfrost.so"
+SHA256=$(sha256sum "$STAGE/libvulkan_panfrost.so" | awk '{print $1}')
+echo "==> Driver SHA256: $SHA256"
 
-ICD_REL=""
-if [ -n "$ICD_JSON" ] && [ -f "$ICD_JSON" ]; then
-  ICD_BASENAME="$(basename "$ICD_JSON")"
-  cp -f "$ICD_JSON" "$STAGE_DIR/icd/${ICD_BASENAME}"
-  cp -f "$ICD_JSON" "dist/${ICD_BASENAME}"
-  ICD_REL="icd/${ICD_BASENAME}"
-fi
+python3 - <<EOF
+import json
 
-BUILT_UTC="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+flavor = "$FLAVOR"
+sha = "$SHA256"
+ver = "$VERSION"
 
-cat <<EOF > "$STAGE_DIR/meta.json"
-{
-  "schemaVersion": 1,
-  "name": "PanVK Mali-G52 (${FLAVOR})",
-  "description": "Mesa PanVK Vulkan driver for Mali-G52 (${FLAVOR})",
-  "driverVersion": "${VERSION}",
-  "flavor": "${FLAVOR}",
-  "abi": "arm64-v8a",
-  "androidApi": 29,
-  "library": "${LIB_REL}",
-  "libraries": [
-    {
-      "name": "vulkan",
-      "path": "${LIB_REL}",
-      "abi": "arm64-v8a",
-      "sha256": "${LIB_SHA256}"
-    }
-  ],
-  "icd": "${ICD_REL}",
-  "builtAtUtc": "${BUILT_UTC}"
+meta = {
+    "schemaVersion": 1,
+    "name": f"PanVK G52 ({flavor})",
+    "description": f"Mesa PanVK Vulkan driver for Mali-G52 ({flavor}) built for Android arm64.",
+    "author": "Mesa / PanVK",
+    "packageVersion": ver,
+    "vendor": "Mesa",
+    "driverVersion": f"Mesa 26.3.0-devel / PanVK G52 ({flavor}) {ver}",
+    "minApi": 29,
+    "libraryName": "libvulkan_panfrost.so",
+    "sanitizedArtifactSha256": sha
 }
+
+with open("$STAGE/meta.json", "w") as f:
+    json.dump(meta, f, indent=2)
 EOF
 
-cat <<EOF > "$STAGE_DIR/README.txt"
-Driver: Mesa PanVK (Mali-G52)
-Flavor: ${FLAVOR}
-Version: ${VERSION}
-ABI: arm64-v8a (aarch64-linux-android29)
+ZIP_NAME="PanVK-G52-$VERSION-$FLAVOR.zip"
+mkdir -p "$OUT_DIR" "$OUT_DIR/dist"
+cp -f "$STAGE/libvulkan_panfrost.so" "$OUT_DIR/dist/libvulkan_panfrost.so"
+rm -f "$OUT_DIR/$ZIP_NAME"
+
+(cd "$STAGE" && zip -q -r "$OUT_DIR/$ZIP_NAME" libvulkan_panfrost.so meta.json)
+
+ZIP_SHA256=$(sha256sum "$OUT_DIR/$ZIP_NAME" | awk '{print $1}')
+
+echo "$SHA256  libvulkan_panfrost.so" > "$OUT_DIR/SHA256SUMS.txt"
+echo "$ZIP_SHA256  $ZIP_NAME" >> "$OUT_DIR/SHA256SUMS.txt"
+
+cat <<EOF > "$OUT_DIR/PanVK-G52-$VERSION-$FLAVOR-MANIFEST.txt"
+# PanVK Mali-G52 Driver Manifest
+Flavor: $FLAVOR
+Package Version: $VERSION
+Library: libvulkan_panfrost.so
+Driver SHA256: $SHA256
+Archive SHA256: $ZIP_SHA256
 EOF
 
-ZIP_NAME="PanVK-G52-${VERSION}-${FLAVOR}.zip"
-MANIFEST_NAME="PanVK-G52-${VERSION}-${FLAVOR}-MANIFEST.txt"
-SUMS_NAME="SHA256SUMS.txt"
-
-rm -f "$ZIP_NAME" "$MANIFEST_NAME" "$SUMS_NAME"
-
-(
-  cd "$STAGE_DIR"
-  zip -qr "$OLDPWD/$ZIP_NAME" .
-)
-
-{
-  echo "PanVK-G52 Release Manifest"
-  echo "Version: ${VERSION}"
-  echo "Flavor: ${FLAVOR}"
-  echo "Target: aarch64-linux-android29 (arm64-v8a)"
-  echo "Built at (UTC): ${BUILT_UTC}"
-  echo ""
-  echo "Files inside ${ZIP_NAME}:"
-  zipinfo -1 "$ZIP_NAME" | sort
-} > "$MANIFEST_NAME"
-
-sha256sum "$ZIP_NAME" "$MANIFEST_NAME" "dist/libvulkan_panfrost.so" > "$SUMS_NAME"
-
-ls -lh "$ZIP_NAME" "$MANIFEST_NAME" "$SUMS_NAME" "dist/libvulkan_panfrost.so"
+echo "==> Successfully created $OUT_DIR/$ZIP_NAME"
+echo "==> Package contents:"
+unzip -l "$OUT_DIR/$ZIP_NAME"
