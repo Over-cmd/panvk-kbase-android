@@ -121,6 +121,32 @@ jobs:
           PY
           grep -n "PANVK_AHB_PROBE_ANY\|HAL BGRA_8888\|probe desc" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
 
+      - name: Probe fix for tiny buffers
+        run: |
+          python3 - <<'PY'
+          p = "/tmp/mesa-build/src/vulkan/runtime/vk_android.c"
+          s = open(p).read()
+          old = ("   for (unsigned i = 0; !lr && cpu && i < 9; i++) {\n"
+                 "      uint32_t got;\n")
+          new = ("   unsigned expected = 0;\n"
+                 "   for (unsigned i = 0; !lr && cpu && i < 9; i++) {\n"
+                 "      unsigned dup = 0;\n"
+                 "      for (unsigned j = i + 1; j < 9; j++)\n"
+                 "         dup |= xs[j % 3] == xs[i % 3] && ys[j / 3] == ys[i / 3];\n"
+                 "      if (dup)\n"
+                 "         continue;\n"
+                 "      expected++;\n"
+                 "      uint32_t got;\n")
+          assert old in s, "probe loop not found"
+          s = s.replace(old, new, 1)
+          old = '   why = match == 9 ? NULL : "cookie mismatch";'
+          new = '   why = (!lr && expected && match == expected) ? NULL : "cookie mismatch";'
+          assert old in s, "final check not found"
+          s = s.replace(old, new, 1)
+          open(p, "w").write(s)
+          PY
+          grep -n "expected" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
+
       - name: Enable shaderFloat16 on Bifrost v7
         run: |
           F=/tmp/mesa-build/src/panfrost/vulkan/panvk_vX_physical_device.c
