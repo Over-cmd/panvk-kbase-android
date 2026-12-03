@@ -13,6 +13,14 @@ PKG_WRAPPER="/tmp/aarch64-linux-android-pkg-config"
 echo "==> Installing system & Python dependencies..."
 if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
+
+  LIBCLC_PKG=""
+  if apt-cache show libclc-dev >/dev/null 2>&1; then
+    LIBCLC_PKG="libclc-dev"
+  else
+    LIBCLC_PKG="$(apt-cache pkgnames '^libclc-[0-9]+-dev$' | sort -V | tail -n 1 || true)"
+  fi
+
   sudo apt-get install -y \
     ninja-build \
     python3-pip \
@@ -31,7 +39,7 @@ if command -v apt-get >/dev/null 2>&1; then
     llvm-dev \
     libclang-dev \
     libclang-cpp-dev \
-    libclc-dev
+    ${LIBCLC_PKG:+$LIBCLC_PKG}
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
