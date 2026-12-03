@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NDK="${NDK:-/usr/local/lib/android/sdk/ndk/29.0.14206865}"
+NDK="${NDK:-/opt/android-ndk/r27c}"
 API="${API:-29}"
 SYSROOT="${SYSROOT:-/tmp/android-sysroot}"
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
