@@ -30,17 +30,22 @@ if command -v apt-get >/dev/null 2>&1; then
   echo "Using libclc package: ${LIBCLC_PKG:-none}"
 
   SPIRVLIB_PKG=""
-  for candidate in \
-    libllvmspirvlib-dev \
-    $(apt-cache pkgnames 2>/dev/null | grep -E '^(libllvmspirvlib|libspirv-llvm-translator).*-dev$' | sort -Vr || true)
-  do
-    cand="$(apt-cache policy "$candidate" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+  for pkg in $(apt-cache pkgnames 2>/dev/null | grep -E '^(libllvmspirvlib|libspirv-llvm-translator)-(1[5-9]|20|21)\b.*-dev$' | sort -Vr || true); do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
     if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-      SPIRVLIB_PKG="$candidate"
+      SPIRVLIB_PKG="$pkg"
       break
     fi
   done
+  if [ -z "$SPIRVLIB_PKG" ]; then
+    cand_base="$(apt-cache policy libllvmspirvlib-dev 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand_base" ] && [ "$cand_base" != "(none)" ]; then
+      SPIRVLIB_PKG="libllvmspirvlib-dev"
+    fi
+  fi
   echo "Using LLVMSPIRVLib package: ${SPIRVLIB_PKG:-none}"
+
+  sudo apt-get remove -y libllvmspirvlib-22-dev 2>/dev/null || true
 
   sudo apt-get install -y \
     ninja-build \
