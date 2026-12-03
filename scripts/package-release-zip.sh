@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+FLAVOR="kbase"
+VERSION="mesa-26.3.0-kbase"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --flavor)
+      FLAVOR="$2"
+      shift 2
+      ;;
+    --version)
+      VERSION="$2"
+      shift 2
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+DRIVER_SO="$(find build-android dist -name "libvulkan_panfrost.so" -type f 2>/dev/null | head -n 1 || true)"
+if [ -z "$DRIVER_SO" ] || [ ! -f "$DRIVER_SO" ]; then
+  echo "ERROR: libvulkan_panfrost.so not found in build-android/ or dist/" >&2
+  exit 1
+fi
+
+mkdir -p dist
+cp -f "$DRIVER_SO" "dist/libvulkan_panfrost.so"
+
+ICD_JSON="$(find build-android dist -name "*panfrost*icd*.json" -type f 2>/dev/null | head -n 1 || true)"
+STAGE_DIR="/tmp/panvk-stage-${FLAVOR}"
+rm -rf "$STAGE_DIR"
+mkdir -p "$STAGE_DIR/lib/arm64-v8a" "$STAGE_DIR/icd"
+
+cp -f "dist/libvulkan_panfrost.so" "$STAGE_DIR/lib/arm64-v8a/libvulkan_panfrost.so"
+if [ -n "$ICD_JSON" ] && [ -f "$ICD_JSON" ]; then
+  cp -f "$ICD_JSON" "$STAGE_DIR/icd/$(basename "$ICD_JSON")"
+  cp -f "$ICD_JSON" "dist/$(basename "$ICD_JSON")"
+fi
+
+ZIP_NAME="PanVK-G52-${VERSION}-${FLAVOR}.zip"
+MANIFEST_NAME="PanVK-G52-${VERSION}-${FLAVOR}-MANIFEST.txt"
+SUMS_NAME="SHA256SUMS.txt"
+
+rm -f "$ZIP_NAME" "$MANIFEST_NAME" "$SUMS_NAME"
+
+cat <<EOF > "$STAGE_DIR/README.txt"
+Driver: Mesa PanVK (Mali-G52)
+Flavor: ${FLAVOR}
+Version: ${VERSION}
+ABI: arm64-v8a (aarch64-linux-android29)
+EOF
+
+(
+  cd "$STAGE_DIR"
+  zip -qr "$OLDPWD/$ZIP_NAME" .
+)
+
+{
+  echo "PanVK-G52 Release Manifest"
+  echo "Version: ${VERSION}"
+  echo "Flavor: ${FLAVOR}"
+  echo "Target: aarch64-linux-android29 (arm64-v8a)"
+  echo "Built at (UTC): $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+  echo ""
+  echo "Files inside ${ZIP_NAME}:"
+  zipinfo -1 "$ZIP_NAME" | sort
+} > "$MANIFEST_NAME"
+
+sha256sum "$ZIP_NAME" "$MANIFEST_NAME" "dist/libvulkan_panfrost.so" > "$SUMS_NAME"
+
+ls -lh "$ZIP_NAME" "$MANIFEST_NAME" "$SUMS_NAME" "dist/libvulkan_panfrost.so"
