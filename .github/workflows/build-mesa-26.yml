@@ -1,4 +1,4 @@
-name: Build PanVK Android
+name: Build PanVK Android (kbase)
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ on:
       - mesa-26.3.0-mali-g52
 
 jobs:
-  build-android:
+  build-arm64:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,16 +28,8 @@ jobs:
             flex \
             bison \
             git \
-            cmake \
-            llvm-dev
+            cmake
           pip3 install --break-system-packages meson mako pyyaml
-          if [ ! -e /usr/bin/llvm-config ]; then
-            LLVM_CFG="$(command -v llvm-config || ls /usr/bin/llvm-config-* 2>/dev/null | sort -V | tail -n1 || true)"
-            if [ -n "$LLVM_CFG" ]; then
-              sudo ln -sf "$LLVM_CFG" /usr/bin/llvm-config
-            fi
-          fi
-          llvm-config --version || true
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -58,7 +50,7 @@ jobs:
           chmod +x ./build.sh
           ./build.sh
 
-      - name: Upload build artifacts
+      - name: Upload driver artifact
         uses: actions/upload-artifact@v4
         with:
           name: panvk-android-arm64-kbase
