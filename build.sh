@@ -29,6 +29,21 @@ if command -v apt-get >/dev/null 2>&1; then
   fi
   echo "Using libclc package: ${LIBCLC_PKG:-none}"
 
+  SPIRVLIB_PKG=""
+  CANDIDATE_SPIRV="$(apt-cache policy libllvmspirvlib-dev 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+  if [ -n "$CANDIDATE_SPIRV" ] && [ "$CANDIDATE_SPIRV" != "(none)" ]; then
+    SPIRVLIB_PKG="libllvmspirvlib-dev"
+  else
+    for pkg in $(apt-cache pkgnames '^libllvmspirvlib-[0-9]+-dev$' | sort -Vr); do
+      cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+      if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+        SPIRVLIB_PKG="$pkg"
+        break
+      fi
+    done
+  fi
+  echo "Using LLVMSPIRVLib package: ${SPIRVLIB_PKG:-none}"
+
   sudo apt-get install -y \
     ninja-build \
     python3-pip \
@@ -47,7 +62,8 @@ if command -v apt-get >/dev/null 2>&1; then
     llvm-dev \
     libclang-dev \
     libclang-cpp-dev \
-    ${LIBCLC_PKG:+$LIBCLC_PKG}
+    ${LIBCLC_PKG:+$LIBCLC_PKG} \
+    ${SPIRVLIB_PKG:+$SPIRVLIB_PKG}
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
