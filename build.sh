@@ -9,7 +9,37 @@ TARGET="aarch64-linux-android${API}"
 CROSS_FILE="/tmp/android-aarch64.ini"
 PKG_WRAPPER="/tmp/aarch64-linux-android-pkg-config"
 
-# Wrapper de pkg-config para aislar las librerías de Android de las del host Ubuntu
+echo "==> Installing system & Python dependencies..."
+if command -v apt-get >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo apt-get install -y \
+    ninja-build \
+    python3-pip \
+    python3-setuptools \
+    python3-wheel \
+    pkg-config \
+    glslang-tools \
+    spirv-tools \
+    flex \
+    bison \
+    git \
+    cmake \
+    llvm \
+    llvm-dev \
+    libclang-dev \
+    libclang-cpp-dev \
+    libclc-dev
+fi
+
+if command -v pip3 >/dev/null 2>&1; then
+  pip3 install --break-system-packages meson mako pyyaml
+fi
+
+LLVM_CONFIG_BIN="$(command -v llvm-config || true)"
+if [ -z "$LLVM_CONFIG_BIN" ]; then
+  LLVM_CONFIG_BIN="$(find /usr/bin -name 'llvm-config*' | sort -V | tail -n 1 || true)"
+fi
+
 cat <<EOF > "$PKG_WRAPPER"
 #!/usr/bin/env bash
 export PKG_CONFIG_DIR=""
@@ -26,6 +56,7 @@ cpp = '$TOOLCHAIN/bin/${TARGET}-clang++'
 ar = '$TOOLCHAIN/bin/llvm-ar'
 strip = '$TOOLCHAIN/bin/llvm-strip'
 pkg-config = '$PKG_WRAPPER'
+llvm-config = '${LLVM_CONFIG_BIN:-llvm-config}'
 
 [host_machine]
 system = 'android'
@@ -49,4 +80,31 @@ ninja -C /tmp/build-libdrm install
 echo "==> Building Mesa PanVK (kbase)..."
 SRC_DIR="."
 if [ -d "mesa/src" ]; then
-  
+  SRC_DIR="mesa"
+fi
+
+rm -rf build-android
+meson setup build-android "$SRC_DIR" \
+  --cross-file "$CROSS_FILE" \
+  -Dbuildtype=release \
+  -Dplatforms=android \
+  -Dplatform-sdk-version="$API" \
+  -Dandroid-stub=true \
+  -Dgallium-drivers= \
+  -Dvulkan-drivers=panfrost \
+  -Dpanfrost-kmds=kbase \
+  -Dpanfrost-rust=false \
+  -Dvulkan-icd-dir=share/vulkan/icd.d \
+  -Dmesa-clc=auto \
+  -Dglx=disabled \
+  -Degl=disabled \
+  -Dgbm=disabled
+
+ninja -C build-android
+
+echo "==> Collecting artifacts into dist/..."
+mkdir -p dist
+rm -f dist/*
+find build-android -name "libvulkan_panfrost.so" -exec cp {} dist/ \;
+find build-android -name "*panfrost*icd*.json" -exec cp {} dist/ \;
+ls -lh dist/
