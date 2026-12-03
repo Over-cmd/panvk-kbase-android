@@ -41,81 +41,14 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager --install "ndk;29.0.14206865"
 
-      - name: Build libdrm for Android arm64
+      - name: Run build script
         env:
           NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
-          API: 29
+          API: "29"
           SYSROOT: /tmp/android-sysroot
         run: |
-          TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64
-          TARGET=aarch64-linux-android$API
-
-          cat <<EOF > /tmp/android-aarch64.ini
-          [binaries]
-          c = '$TOOLCHAIN/bin/$TARGET-clang'
-          cpp = '$TOOLCHAIN/bin/$TARGET-clang++'
-          ar = '$TOOLCHAIN/bin/llvm-ar'
-          strip = '$TOOLCHAIN/bin/llvm-strip'
-          pkgconfig = 'pkg-config'
-
-          [built-in options]
-          c_args = ['-D__ANDROID_API__=$API']
-          cpp_args = ['-D__ANDROID_API__=$API']
-
-          [host_machine]
-          system = 'android'
-          cpu_family = 'aarch64'
-          cpu = 'armv8-a'
-          endian = 'little'
-          EOF
-
-          git clone --depth 1 https://gitlab.freedesktop.org/mesa/drm.git /tmp/libdrm-src
-          meson setup /tmp/build-libdrm /tmp/libdrm-src \
-            --cross-file /tmp/android-aarch64.ini \
-            --prefix="$SYSROOT" \
-            -Dbuildtype=release \
-            -Dudev=false \
-            -Dvalgrind=disabled \
-            -Dtests=false
-          ninja -C /tmp/build-libdrm install
-
-      - name: Build Mesa PanVK with kbase
-        env:
-          NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
-          API: 29
-          SYSROOT: /tmp/android-sysroot
-          PKG_CONFIG_PATH: /tmp/android-sysroot/lib/aarch64-linux-android/pkgconfig:/tmp/android-sysroot/lib/pkgconfig
-        run: |
-          SRC_DIR="."
-          if [ -d "mesa/src" ]; then
-            SRC_DIR="mesa"
-          fi
-
-          meson setup build-android "$SRC_DIR" \
-            --cross-file /tmp/android-aarch64.ini \
-            -Dbuildtype=release \
-            -Dplatforms=android \
-            -Dplatform-sdk-version=$API \
-            -Dandroid-stub=true \
-            -Dgallium-drivers= \
-            -Dvulkan-drivers=panfrost \
-            -Dpanfrost-kmds=kbase \
-            -Dpanfrost-rust=false \
-            -Dvulkan-icd-dir=share/vulkan/icd.d \
-            -Dllvm=disabled \
-            -Dmesa-clc=auto \
-            -Dglx=disabled \
-            -Degl=disabled \
-            -Dgbm=disabled
-
-          ninja -C build-android
-
-      - name: Collect artifacts
-        run: |
-          mkdir -p dist
-          find build-android -name "libvulkan_panfrost.so" -exec cp {} dist/ \;
-          find build-android -name "*panfrost*icd*.json" -exec cp {} dist/ \;
-          ls -lh dist/
+          chmod +x ./build.sh
+          ./build.sh
 
       - name: Upload driver artifact
         uses: actions/upload-artifact@v4
