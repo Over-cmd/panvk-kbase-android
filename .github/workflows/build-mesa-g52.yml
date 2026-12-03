@@ -1,6 +1,11 @@
 name: Build Android PanVK (mesa-26.3.0-mali-g52)
 
 on:
+  push:
+    branches:
+      - mesa-26.3.0-mali-g52
+    paths-ignore:
+      - ".github/workflows/**"
   workflow_dispatch:
     inputs:
       profile:
@@ -26,6 +31,18 @@ jobs:
     steps:
       - name: Checkout mesa-26.3.0-mali-g52
         uses: actions/checkout@v4
+
+      - name: Resolve build inputs
+        id: vars
+        run: |
+          PROFILE="${{ github.event.inputs.profile || 'g52-v7-jm' }}"
+          VERSION="${{ github.event.inputs.version || 'v26.3.0-dev' }}"
+          CSF_MAX="${{ github.event.inputs.csf_max || '233' }}"
+          WIP_MAX="${{ github.event.inputs.wip_max || '0144' }}"
+          echo "profile=${PROFILE}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "csf_max=${CSF_MAX}" >> "$GITHUB_OUTPUT"
+          echo "wip_max=${WIP_MAX}" >> "$GITHUB_OUTPUT"
 
       - name: Get build scripts and profiles from main if missing
         run: |
@@ -70,16 +87,16 @@ jobs:
           ANDROID_NDK_ROOT: /opt/android-ndk
         run: |
           chmod +x ./scripts/*.sh
-          ./scripts/build-android.sh --profile "${{ inputs.profile }}"
-          ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so" || true
+          ./scripts/build-android.sh --profile "${{ steps.vars.outputs.profile }}"
+          ./scripts/validate-binary.sh --abi android "dist/android-${{ steps.vars.outputs.profile }}/libvulkan_panfrost.so" || true
           ./scripts/package-android-adpkg.sh \
-            --profile "${{ inputs.profile }}" \
-            --version "${{ inputs.version }}"
+            --profile "${{ steps.vars.outputs.profile }}" \
+            --version "${{ steps.vars.outputs.version }}"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: panvk-${{ inputs.profile }}-wip-${{ inputs.wip_max }}
+          name: panvk-${{ steps.vars.outputs.profile }}-wip-${{ steps.vars.outputs.wip_max }}
           path: |
-            dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
+            dist/android-${{ steps.vars.outputs.profile }}/libvulkan_panfrost.so
             dist/*.adpkg.zip
