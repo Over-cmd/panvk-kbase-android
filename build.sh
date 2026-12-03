@@ -30,18 +30,13 @@ if command -v apt-get >/dev/null 2>&1; then
   echo "Using libclc package: ${LIBCLC_PKG:-none}"
 
   SPIRVLIB_PKG=""
-  CANDIDATE_SPIRV="$(apt-cache policy libllvmspirvlib-dev 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-  if [ -n "$CANDIDATE_SPIRV" ] && [ "$CANDIDATE_SPIRV" != "(none)" ]; then
-    SPIRVLIB_PKG="libllvmspirvlib-dev"
-  else
-    for pkg in $(apt-cache pkgnames '^libllvmspirvlib-[0-9]+-dev$' | sort -Vr); do
-      cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-      if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-        SPIRVLIB_PKG="$pkg"
-        break
-      fi
-    done
-  fi
+  for candidate in libllvmspirvlib-dev $(apt-cache pkgnames 'libllvmspirvlib*' 2>/dev/null | grep -E 'dev$' | sort -Vr); do
+    cand="$(apt-cache policy "$candidate" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      SPIRVLIB_PKG="$candidate"
+      break
+    fi
+  done
   echo "Using LLVMSPIRVLib package: ${SPIRVLIB_PKG:-none}"
 
   sudo apt-get install -y \
