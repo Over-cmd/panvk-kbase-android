@@ -13,6 +13,22 @@ PKG_WRAPPER="/tmp/aarch64-linux-android-pkg-config"
 echo "==> Installing system & Python dependencies..."
 if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
+
+  LLVM_VER_PKG=""
+  for pkg in llvm-21 llvm-21-dev; do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      LLVM_VER_PKG="$LLVM_VER_PKG $pkg"
+    fi
+  done
+
+  if [ -n "$LLVM_VER_PKG" ]; then
+    LLVM_PKGS="$LLVM_VER_PKG"
+  else
+    LLVM_PKGS="llvm llvm-dev"
+  fi
+  echo "Using LLVM packages:${LLVM_PKGS}"
+
   sudo apt-get install -y \
     ninja-build \
     python3-pip \
@@ -26,7 +42,8 @@ if command -v apt-get >/dev/null 2>&1; then
     git \
     cmake \
     unzip \
-    curl
+    curl \
+    ${LLVM_PKGS}
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
@@ -53,6 +70,12 @@ export PATH="$(dirname "$SDKMANAGER_BIN"):$PATH"
 yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
 "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --install "ndk;29.0.14206865"
 
+LLVM_CONFIG_BIN="$(command -v llvm-config-21 || command -v llvm-config || true)"
+if [ -z "$LLVM_CONFIG_BIN" ]; then
+  LLVM_CONFIG_BIN="$(find /usr/bin -name 'llvm-config*' | sort -V | tail -n 1 || true)"
+fi
+echo "Using llvm-config: ${LLVM_CONFIG_BIN:-none}"
+
 HOST_PC_DIRS="/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
 
 cat <<EOF > "$PKG_WRAPPER"
@@ -71,6 +94,7 @@ cpp = '$TOOLCHAIN/bin/${TARGET}-clang++'
 ar = '$TOOLCHAIN/bin/llvm-ar'
 strip = '$TOOLCHAIN/bin/llvm-strip'
 pkg-config = '$PKG_WRAPPER'
+${LLVM_CONFIG_BIN:+llvm-config = '$LLVM_CONFIG_BIN'}
 
 [host_machine]
 system = 'android'
