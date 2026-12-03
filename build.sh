@@ -14,20 +14,43 @@ echo "==> Installing system & Python dependencies..."
 if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
 
-  LLVM_VER_PKG=""
+  LLVM_PKGS=""
   for pkg in llvm-21 llvm-21-dev; do
     cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
     if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-      LLVM_VER_PKG="$LLVM_VER_PKG $pkg"
+      LLVM_PKGS="$LLVM_PKGS $pkg"
     fi
   done
-
-  if [ -n "$LLVM_VER_PKG" ]; then
-    LLVM_PKGS="$LLVM_VER_PKG"
-  else
-    LLVM_PKGS="llvm llvm-dev"
-  fi
+  [ -n "$LLVM_PKGS" ] || LLVM_PKGS="llvm llvm-dev"
   echo "Using LLVM packages:${LLVM_PKGS}"
+
+  SPIRVLIB_PKG=""
+  for pkg in $(apt-cache pkgnames 2>/dev/null | grep -E '^(libllvmspirvlib|libspirv-llvm-translator)-(1[5-9]|20|21)\b.*-dev$' | sort -Vr || true); do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      SPIRVLIB_PKG="$pkg"
+      break
+    fi
+  done
+  if [ -z "$SPIRVLIB_PKG" ]; then
+    cand_base="$(apt-cache policy libllvmspirvlib-dev 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand_base" ] && [ "$cand_base" != "(none)" ]; then
+      SPIRVLIB_PKG="libllvmspirvlib-dev"
+    fi
+  fi
+  echo "Using LLVMSPIRVLib package: ${SPIRVLIB_PKG:-none}"
+
+  SPIRVTOOLS_DEV_PKG=""
+  for pkg in spirv-tools-dev $(apt-cache pkgnames 2>/dev/null | grep -E '^(spirv-tools|libspirv-tools).*-dev$' | sort -Vr || true); do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      SPIRVTOOLS_DEV_PKG="$pkg"
+      break
+    fi
+  done
+  echo "Using SPIRV-Tools dev package: ${SPIRVTOOLS_DEV_PKG:-none}"
+
+  sudo apt-get remove -y libllvmspirvlib-22-dev 2>/dev/null || true
 
   sudo apt-get install -y \
     ninja-build \
@@ -43,7 +66,9 @@ if command -v apt-get >/dev/null 2>&1; then
     cmake \
     unzip \
     curl \
-    ${LLVM_PKGS}
+    ${LLVM_PKGS} \
+    ${SPIRVLIB_PKG:+$SPIRVLIB_PKG} \
+    ${SPIRVTOOLS_DEV_PKG:+$SPIRVTOOLS_DEV_PKG}
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
