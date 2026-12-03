@@ -41,10 +41,6 @@ if command -v apt-get >/dev/null 2>&1; then
     fi
   done
   echo "Using LLVMSPIRVLib package: ${SPIRVLIB_PKG:-none}"
-  if [ -z "$SPIRVLIB_PKG" ]; then
-    echo "Matching spirv/llvm packages in apt:"
-    apt-cache pkgnames 2>/dev/null | grep -iE 'spirv.*llvm|llvm.*spirv' | sort || true
-  fi
 
   sudo apt-get install -y \
     ninja-build \
@@ -97,10 +93,12 @@ if [ -z "$LLVM_CONFIG_BIN" ]; then
   LLVM_CONFIG_BIN="$(find /usr/bin -name 'llvm-config*' | sort -V | tail -n 1 || true)"
 fi
 
+HOST_PC_DIRS="/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
+
 cat <<EOF > "$PKG_WRAPPER"
 #!/usr/bin/env bash
 export PKG_CONFIG_DIR=""
-export PKG_CONFIG_LIBDIR="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$HOST_PC_DIRS"
 export PKG_CONFIG_SYSROOT_DIR=""
 exec pkg-config "\$@"
 EOF
