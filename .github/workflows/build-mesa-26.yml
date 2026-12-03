@@ -1,13 +1,30 @@
-name: Build PanVK Android (kbase)
+name: Build Android PanVK
 
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: "GPU profile name"
+        required: true
+        default: "g52-v7-jm"
+      version:
+        description: "Package version"
+        required: true
+        default: "v26.3.0-dev"
+      csf_max:
+        description: "CSF_MAX limit"
+        required: true
+        default: "233"
+      wip_max:
+        description: "WIP_MAX limit (e.g. 0144 or 0175)"
+        required: true
+        default: "0144"
   push:
     branches:
       - mesa-26.3.0-mali-g52
 
 jobs:
-  build-arm64:
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -15,42 +32,54 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Set up Python, Meson and Ninja
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
+          SPIRV_PKGS="$(apt-cache search --names-only 'spirv-tools' | awk '{print $1}' | tr '\n' ' ')"
           sudo apt-get install -y \
-            ninja-build \
-            python3-pip \
-            python3-setuptools \
-            python3-wheel \
-            pkg-config \
-            glslang-tools \
-            flex \
-            bison \
-            git \
-            cmake
-          pip3 install --break-system-packages meson mako pyyaml
+            meson ninja-build pkg-config cmake git curl unzip zip \
+            python3-mako python3-yaml libdrm-dev glslang-tools \
+            zlib1g-dev libexpat1-dev libllvmspirvlib-22-dev \
+            libclang-22-dev libxcb1-dev libxcb-shm0-dev libxcb-dri3-dev \
+            libxcb-present-dev libxcb-randr0-dev libxcb-sync-dev \
+            libxcb-xfixes0-dev libx11-dev libx11-xcb-dev libxshmfence-dev \
+            ${SPIRV_PKGS}
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Cache Android NDK
+        id: cache-ndk
+        uses: actions/cache@v4
         with:
-          packages: ''
+          path: /opt/android-ndk
+          key: android-ndk-r27c-linux-x86_64
 
-      - name: Install NDK
+      - name: Install Android NDK if not cached
+        if: steps.cache-ndk.outputs.cache-hit != 'true'
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager --install "ndk;29.0.14206865"
+          curl -fsSL https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -o /tmp/ndk.zip
+          unzip -q /tmp/ndk.zip -d /tmp/ndk-extract
+          sudo mkdir -p /opt/android-ndk/r27c
+          sudo mv /tmp/ndk-extract/android-ndk-r27c/* /opt/android-ndk/r27c/
+          rm -rf /tmp/ndk.zip /tmp/ndk-extract
 
       - name: Run build script
         env:
-          NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
+          NDK: /opt/android-ndk/r27c
           API: "29"
           SYSROOT: /tmp/android-sysroot
+          PROFILE: "${{ inputs.profile || 'g52-v7-jm' }}"
+          VERSION: "${{ inputs.version || 'v26.3.0-dev' }}"
+          CSF_MAX: "${{ inputs.csf_max || '233' }}"
+          WIP_MAX: "${{ inputs.wip_max || '0144' }}"
         run: |
           chmod +x ./build.sh
           ./build.sh
 
-      - name: Upload driver artifact
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: panvk-android-arm64-kbase
