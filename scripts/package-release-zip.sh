@@ -35,7 +35,9 @@ STAGE_DIR="/tmp/panvk-stage-${FLAVOR}"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR/lib/arm64-v8a" "$STAGE_DIR/icd"
 
-cp -f "dist/libvulkan_panfrost.so" "$STAGE_DIR/lib/arm64-v8a/libvulkan_panfrost.so"
+LIB_REL="lib/arm64-v8a/libvulkan_panfrost.so"
+cp -f "dist/libvulkan_panfrost.so" "$STAGE_DIR/${LIB_REL}"
+LIB_SHA256="$(sha256sum "dist/libvulkan_panfrost.so" | awk '{print $1}')"
 
 ICD_REL=""
 if [ -n "$ICD_JSON" ] && [ -f "$ICD_JSON" ]; then
@@ -56,7 +58,15 @@ cat <<EOF > "$STAGE_DIR/meta.json"
   "flavor": "${FLAVOR}",
   "abi": "arm64-v8a",
   "androidApi": 29,
-  "library": "lib/arm64-v8a/libvulkan_panfrost.so",
+  "library": "${LIB_REL}",
+  "libraries": [
+    {
+      "name": "vulkan",
+      "path": "${LIB_REL}",
+      "abi": "arm64-v8a",
+      "sha256": "${LIB_SHA256}"
+    }
+  ],
   "icd": "${ICD_REL}",
   "builtAtUtc": "${BUILT_UTC}"
 }
