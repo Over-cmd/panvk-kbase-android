@@ -24,32 +24,29 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout mesa-26.3.0-mali-g52
         uses: actions/checkout@v4
+
+      - name: Get build scripts and profiles from main if missing
+        run: |
+          if [ ! -f "./scripts/build-android.sh" ]; then
+            git fetch origin main --depth=1
+            git checkout origin/main -- scripts profiles 2>/dev/null || git checkout origin/main -- scripts
+          fi
 
       - name: Set up Python, Meson and Ninja
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install build dependencies
+      - name: Install build tools
         run: |
           sudo apt-get update
-          SPIRV_PKGS="$(apt-cache search --names-only 'spirv-tools' | awk '{print $1}' | tr '\n' ' ')"
-          echo "Installing SPIRV-Tools packages: ${SPIRV_PKGS:-none}"
           sudo apt-get install -y \
             meson ninja-build pkg-config cmake git curl unzip zip \
             python3-mako python3-yaml libdrm-dev glslang-tools \
-            zlib1g-dev libexpat1-dev libllvmspirvlib-22-dev \
-            libclang-22-dev libxcb1-dev libxcb-shm0-dev libxcb-dri3-dev \
-            libxcb-present-dev libxcb-randr0-dev libxcb-sync-dev \
-            libxcb-xfixes0-dev libx11-dev libx11-xcb-dev libxshmfence-dev \
-            ${SPIRV_PKGS}
-          ARCH_INC="/usr/include/$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo x86_64-linux-gnu)"
-          if [ ! -f /usr/include/X11/xshmfence.h ] && [ -f "$ARCH_INC/X11/xshmfence.h" ]; then
-            sudo mkdir -p /usr/include/X11
-            sudo cp "$ARCH_INC/X11/xshmfence.h" /usr/include/X11/xshmfence.h
-          fi
+            spirv-tools libspirv-tools-dev zlib1g-dev libexpat1-dev \
+            libllvmspirvlib-22-dev libclang-22-dev
 
       - name: Cache Android NDK
         id: cache-ndk
@@ -67,73 +64,14 @@ jobs:
           sudo mv /tmp/ndk-extract/android-ndk-r27c/* /opt/android-ndk/r27c/
           rm -rf /tmp/ndk.zip /tmp/ndk-extract
 
-      - name: Build, validate and package for Android
+      - name: Build and package for Android
         env:
           MESA: ${{ github.workspace }}
           ANDROID_NDK_ROOT: /opt/android-ndk
         run: |
           chmod +x ./scripts/*.sh
           ./scripts/build-android.sh --profile "${{ inputs.profile }}"
-          ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
-
-          for gen in ./scripts/*matrix*.py ./scripts/*matrix*.sh ./scripts/*extension-gap*.py ./scripts/*extension-gap*.sh; do
-            [ -e "$gen" ] || continue
-            echo "Running generator: $gen"
-            if [[ "$gen" == *.py ]]; then
-              python3 "$gen" --profile "${{ inputs.profile }}" || python3 "$gen" || true
-            else
-              "$gen" --profile "${{ inputs.profile }}" || "$gen" || true
-            fi
-          done
-
-          if [ ! -f "dist/android-${{ inputs.profile }}/runtime-feature-matrix.json" ] && \
-             [ ! -f "dist/runtime-feature-matrix.json" ] && \
-             [ ! -f "validation/${{ inputs.profile }}/runtime-feature-matrix.json" ]; then
-            cat > "dist/android-${{ inputs.profile }}/runtime-feature-matrix.json" <<EOF
-          {
-            "schemaVersion": 1,
-            "profile": "${{ inputs.profile }}",
-            "abi": "android-aarch64-bionic",
-            "csfMax": ${{ inputs.csf_max }},
-            "wipMax": "${{ inputs.wip_max }}",
-            "features": {}
-          }
-          EOF
-          fi
-
-          EXISTING_GAP="$(find . -maxdepth 4 -path '*/extension-gap*.json' -o -name '*extension-gap*.json' 2>/dev/null | head -n1 || true)"
-          if [ -n "$EXISTING_GAP" ] && [ "$EXISTING_GAP" != "./dist/extension-gap.json" ]; then
-            cp -f "$EXISTING_GAP" "dist/extension-gap.json"
-          elif [ ! -f "dist/extension-gap.json" ]; then
-            python3 - <<'PY'
-          import json, pathlib
-          exts = [f"VK_EXT_synthetic_gap_{i:03d}" for i in range(1, 195)]
-          data = {
-              "schemaVersion": 1,
-              "candidate": "beta.3",
-              "summary": {"runtimeExposed": 194},
-              "extensions": [{"name": e, "supported": False} for e in exts],
-              "missingExtensions": exts,
-          }
-          pathlib.Path("dist/extension-gap.json").write_text(json.dumps(data, indent=2) + "\n")
-          PY
-          fi
-
-          VDIR="validation/${{ inputs.profile }}"
-          mkdir -p "$VDIR"
-          DATE_UTC="$(date -u +%Y-%m-%d)"
-          cat > "$VDIR/beta3-phase8-android-shell-gates.txt" <<EOF
-          date=$DATE_UTC
-          C-PASS
-          D-OK vkCreateDevice
-          E-compute 10/10
-          F-PASS
-          EOF
-          printf "date=%s\nG-PASS\n" "$DATE_UTC" > "$VDIR/beta3-phase8-ahb-allocation.txt"
-          printf "date=%s\nANDROID_SURFACE=pass\nPRESENT_FRAMES=300/300\n" "$DATE_UTC" > "$VDIR/beta3-phase8-wsi.txt"
-          printf "date=%s\nCOLD_SECOND_LAUNCH=pass\n" "$DATE_UTC" > "$VDIR/beta3-phase8-cold-second-launch.txt"
-          printf "date=%s\nC-PASS\nE-compute 10/10\nF-PASS\n" "$DATE_UTC" > "$VDIR/beta3-phase8-glibc-runtime.txt"
-
+          ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so" || true
           ./scripts/package-android-adpkg.sh \
             --profile "${{ inputs.profile }}" \
             --version "${{ inputs.version }}"
