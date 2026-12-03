@@ -109,7 +109,7 @@ meson setup build-android "$SRC_DIR" \
   -Dpanfrost-kmds=kbase \
   -Dpanfrost-rust=false \
   -Dvulkan-icd-dir=share/vulkan/icd.d \
-  -Dmesa-clc=disabled \
+  -Dmesa-clc=auto \
   -Dglx=disabled \
   -Degl=disabled \
   -Dgbm=disabled
