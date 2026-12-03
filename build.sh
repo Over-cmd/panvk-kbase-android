@@ -60,6 +60,16 @@ if command -v apt-get >/dev/null 2>&1; then
   done
   echo "Using versioned libclang dev package: ${CLANG_VER_PKG:-none}"
 
+  CLANG_CPP_VER_PKG=""
+  for pkg in libclang-cpp21-dev $(apt-cache pkgnames '^libclang-cpp(1[5-9]|20|21)-dev$' 2>/dev/null | sort -Vr || true); do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      CLANG_CPP_VER_PKG="$pkg"
+      break
+    fi
+  done
+  echo "Using versioned libclang-cpp dev package: ${CLANG_CPP_VER_PKG:-none}"
+
   sudo apt-get remove -y libllvmspirvlib-22-dev 2>/dev/null || true
 
   sudo apt-get install -y \
@@ -81,6 +91,7 @@ if command -v apt-get >/dev/null 2>&1; then
     libclang-dev \
     libclang-cpp-dev \
     ${CLANG_VER_PKG:+$CLANG_VER_PKG} \
+    ${CLANG_CPP_VER_PKG:+$CLANG_CPP_VER_PKG} \
     ${LIBCLC_PKG:+$LIBCLC_PKG} \
     ${SPIRVLIB_PKG:+$SPIRVLIB_PKG} \
     ${SPIRVTOOLS_DEV_PKG:+$SPIRVTOOLS_DEV_PKG}
