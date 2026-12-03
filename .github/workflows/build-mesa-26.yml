@@ -30,6 +30,7 @@ jobs:
       - name: Package driver
         run: |
           set -euo pipefail
+          sed -i 's/\r$//' ./scripts/package-release-zip.sh
           chmod +x ./scripts/package-release-zip.sh
           ./scripts/package-release-zip.sh --flavor "kbase" --version "${PANVK_RELEASE}"
 
