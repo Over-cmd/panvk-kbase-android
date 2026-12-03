@@ -154,6 +154,11 @@ jobs:
           grep -n 'shaderFloat16' "$F"
           grep -q 'PAN_ARCH == 7' "$F" || { echo "shaderFloat16 patch not applied"; exit 1; }
 
+      - name: Inspect transformFeedback in PanVK
+        run: |
+          grep -rn --color=never "transformFeedback\|TRANSFORM_FEEDBACK" \
+            /tmp/mesa-build/src/panfrost/vulkan/ || echo "No matches found in panfrost/vulkan"
+
       - name: Build, validate and package for Android
         env:
           MESA: /tmp/mesa-build
