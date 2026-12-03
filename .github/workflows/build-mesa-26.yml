@@ -13,6 +13,7 @@ jobs:
       NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
       API: "29"
       SYSROOT: /tmp/android-sysroot
+      PANVK_RELEASE: "mesa-26.3.0-kbase"
 
     steps:
       - name: Checkout repository
@@ -26,8 +27,27 @@ jobs:
           chmod +x ./build.sh
           ./build.sh
 
-      - name: Upload driver artifact
+      - name: Package driver
+        run: |
+          set -euo pipefail
+          chmod +x ./scripts/package-release-zip.sh
+          ./scripts/package-release-zip.sh --flavor "kbase" --version "${PANVK_RELEASE}"
+
+      - name: Upload packaged ZIP driver
         uses: actions/upload-artifact@v4
         with:
-          name: panvk-android-arm64-kbase
-          path: dist/
+          name: PanVK-G52-${{ env.PANVK_RELEASE }}-release
+          path: |
+            PanVK-G52-${{ env.PANVK_RELEASE }}-kbase.zip
+            PanVK-G52-${{ env.PANVK_RELEASE }}-kbase-MANIFEST.txt
+            SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Upload raw driver binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: libvulkan_panfrost-g52-aarch64-kbase
+          path: |
+            dist/libvulkan_panfrost.so
+            dist/*panfrost*icd*.json
+          if-no-files-found: error
