@@ -14,7 +14,7 @@ c = '$TOOLCHAIN/bin/${TARGET}-clang'
 cpp = '$TOOLCHAIN/bin/${TARGET}-clang++'
 ar = '$TOOLCHAIN/bin/llvm-ar'
 strip = '$TOOLCHAIN/bin/llvm-strip'
-pkg-config = 'pkg-config'
+pkgconfig = 'pkg-config'
 
 [host_machine]
 system = 'android'
@@ -55,7 +55,9 @@ meson setup build-android "$SRC_DIR" \
   -Dpanfrost-kmds=kbase \
   -Dpanfrost-rust=false \
   -Dvulkan-icd-dir=share/vulkan/icd.d \
-  -Dmesa-clc=auto \
+  -Dllvm=disabled \
+  -Dmesa-clc=disabled \
+  -Dprecomp-compiler=disabled \
   -Dglx=disabled \
   -Degl=disabled \
   -Dgbm=disabled
