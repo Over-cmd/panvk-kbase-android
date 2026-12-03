@@ -23,6 +23,8 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -236,6 +238,18 @@ jobs:
           path: |
             dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
             dist/*.adpkg.zip
+
+      - name: Push clean patched Mesa tree to branch mesa-26.3.0-mali-g52
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rm -rf /tmp/mesa-build/.git /tmp/mesa-build/build*
+          git -C /tmp/mesa-build init -b mesa-26.3.0-mali-g52
+          git -C /tmp/mesa-build add -A
+          git -C /tmp/mesa-build commit -m "Mesa 26.3.0-devel patched (${{ inputs.profile }}, csf=${{ inputs.csf_max }}, wip=${{ inputs.wip_max }})"
+          git -C /tmp/mesa-build remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -C /tmp/mesa-build config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C /tmp/mesa-build push -u --force origin mesa-26.3.0-mali-g52
 
       - name: Cleanup worktree
         if: always()
