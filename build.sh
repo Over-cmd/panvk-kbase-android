@@ -41,6 +41,7 @@ if command -v apt-get >/dev/null 2>&1; then
       break
     fi
   done
+
   echo "Detected optional host LLVM/SPIR-V packages:${HOST_EXTRA_PKGS:- none}"
   echo "Detected SPIRV-Tools dev package: ${SPIRVTOOLS_DEV_PKG:-none}"
   if [ -z "$SPIRVTOOLS_DEV_PKG" ]; then
@@ -63,6 +64,7 @@ if command -v apt-get >/dev/null 2>&1; then
     cmake \
     unzip \
     curl \
+    zip \
     libelf-dev \
     llvm \
     llvm-dev \
