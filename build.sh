@@ -56,7 +56,6 @@ meson setup build-android "$SRC_DIR" \
   -Dpanfrost-rust=false \
   -Dvulkan-icd-dir=share/vulkan/icd.d \
   -Dmesa-clc=auto \
-  -Dprecomp-compiler=disabled \
   -Dglx=disabled \
   -Degl=disabled \
   -Dgbm=disabled
