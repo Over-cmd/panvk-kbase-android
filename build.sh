@@ -66,6 +66,7 @@ if command -v apt-get >/dev/null 2>&1; then
     curl \
     zip \
     libelf-dev \
+    libdrm-dev \
     llvm \
     llvm-dev \
     libclang-dev \
