@@ -9,44 +9,25 @@ on:
 jobs:
   build-arm64:
     runs-on: ubuntu-latest
+    env:
+      NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
+      API: "29"
+      SYSROOT: /tmp/android-sysroot
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            ninja-build \
-            python3-pip \
-            python3-setuptools \
-            python3-wheel \
-            pkg-config \
-            glslang-tools \
-            flex \
-            bison \
-            git \
-            cmake
-          pip3 install --break-system-packages meson mako pyyaml
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: ''
-
-      - name: Install NDK
+      - name: Setup Android SDK & NDK
         run: |
           yes | sdkmanager --licenses
           sdkmanager --install "ndk;29.0.14206865"
 
-      - name: Run build script
-        env:
-          NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
-          API: "29"
-          SYSROOT: /tmp/android-sysroot
+      - name: Run build.sh
         run: |
+          sed -i 's/\r$//' ./build.sh
           chmod +x ./build.sh
           ./build.sh
 
