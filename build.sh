@@ -15,18 +15,13 @@ if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
 
   LIBCLC_PKG=""
-  CANDIDATE_DEV="$(apt-cache policy libclc-dev 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-  if [ -n "$CANDIDATE_DEV" ] && [ "$CANDIDATE_DEV" != "(none)" ]; then
-    LIBCLC_PKG="libclc-dev"
-  else
-    for pkg in $(apt-cache pkgnames '^libclc-[0-9]+-dev$' | sort -Vr); do
-      cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
-      if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
-        LIBCLC_PKG="$pkg"
-        break
-      fi
-    done
-  fi
+  for pkg in libclc-21-dev libclc-dev $(apt-cache pkgnames '^libclc-[0-9]+-dev$' 2>/dev/null | sort -Vr || true); do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      LIBCLC_PKG="$pkg"
+      break
+    fi
+  done
   echo "Using libclc package: ${LIBCLC_PKG:-none}"
 
   SPIRVLIB_PKG=""
@@ -45,6 +40,16 @@ if command -v apt-get >/dev/null 2>&1; then
   fi
   echo "Using LLVMSPIRVLib package: ${SPIRVLIB_PKG:-none}"
 
+  SPIRVTOOLS_DEV_PKG=""
+  for pkg in spirv-tools-dev $(apt-cache pkgnames 2>/dev/null | grep -E '^(spirv-tools|libspirv-tools).*-dev$' | sort -Vr || true); do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      SPIRVTOOLS_DEV_PKG="$pkg"
+      break
+    fi
+  done
+  echo "Using SPIRV-Tools dev package: ${SPIRVTOOLS_DEV_PKG:-none}"
+
   sudo apt-get remove -y libllvmspirvlib-22-dev 2>/dev/null || true
 
   sudo apt-get install -y \
@@ -55,7 +60,6 @@ if command -v apt-get >/dev/null 2>&1; then
     pkg-config \
     glslang-tools \
     spirv-tools \
-    libspirv-tools-dev \
     flex \
     bison \
     git \
@@ -67,7 +71,8 @@ if command -v apt-get >/dev/null 2>&1; then
     libclang-dev \
     libclang-cpp-dev \
     ${LIBCLC_PKG:+$LIBCLC_PKG} \
-    ${SPIRVLIB_PKG:+$SPIRVLIB_PKG}
+    ${SPIRVLIB_PKG:+$SPIRVLIB_PKG} \
+    ${SPIRVTOOLS_DEV_PKG:+$SPIRVTOOLS_DEV_PKG}
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
