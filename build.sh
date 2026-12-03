@@ -28,7 +28,25 @@ if command -v apt-get >/dev/null 2>&1; then
       HOST_EXTRA_PKGS="$HOST_EXTRA_PKGS $pkg"
     fi
   done
+
+  SPIRVTOOLS_DEV_PKG=""
+  for pkg in \
+    spirv-tools-dev \
+    libspirv-tools-dev \
+    $(apt-cache pkgnames 2>/dev/null | grep -iE 'spirv.*tools.*-dev$|libspirv.*-dev$' | sort -Vr || true)
+  do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      SPIRVTOOLS_DEV_PKG="$pkg"
+      break
+    fi
+  done
   echo "Detected optional host LLVM/SPIR-V packages:${HOST_EXTRA_PKGS:- none}"
+  echo "Detected SPIRV-Tools dev package: ${SPIRVTOOLS_DEV_PKG:-none}"
+  if [ -z "$SPIRVTOOLS_DEV_PKG" ]; then
+    echo "Matching spirv packages in apt:"
+    apt-cache pkgnames 2>/dev/null | grep -iE 'spirv' | sort || true
+  fi
 
   sudo apt-get install -y \
     build-essential \
@@ -50,7 +68,8 @@ if command -v apt-get >/dev/null 2>&1; then
     llvm-dev \
     libclang-dev \
     libclang-cpp-dev \
-    ${HOST_EXTRA_PKGS}
+    ${HOST_EXTRA_PKGS} \
+    ${SPIRVTOOLS_DEV_PKG:+$SPIRVTOOLS_DEV_PKG}
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
