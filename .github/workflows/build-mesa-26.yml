@@ -20,11 +20,6 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Setup Android SDK & NDK
-        run: |
-          yes | sdkmanager --licenses
-          sdkmanager --install "ndk;29.0.14206865"
-
       - name: Run build.sh
         run: |
           sed -i 's/\r$//' ./build.sh
