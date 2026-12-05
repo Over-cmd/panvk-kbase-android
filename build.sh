@@ -75,7 +75,10 @@ export PATH="$(dirname "$SDKMANAGER_BIN"):$PATH"
 yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
 "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --install "ndk;29.0.14206865"
 
-mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/include"
+[ -x "$CC" ] || { echo "ERROR: Missing compiler $CC"; exit 1; }
+[ -x "$CXX" ] || { echo "ERROR: Missing compiler $CXX"; exit 1; }
+
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/include"
 
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
 
@@ -117,7 +120,7 @@ export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib"
 
-echo "==> Building libdrm for Android arm64..."
+echo "==> Building & verifying libdrm for Android arm64..."
 rm -rf /tmp/libdrm-src /tmp/build-libdrm
 git clone --depth 1 https://gitlab.freedesktop.org/mesa/drm.git /tmp/libdrm-src
 meson setup /tmp/build-libdrm /tmp/libdrm-src \
@@ -128,15 +131,22 @@ meson setup /tmp/build-libdrm /tmp/libdrm-src \
   -Dvalgrind=disabled \
   -Dtests=false
 ninja -C /tmp/build-libdrm install
+"$PKG_WRAPPER" --exists libdrm || { echo "ERROR: libdrm not installed in $SYSROOT"; exit 1; }
 
-echo "==> Building X11 & XCB dependencies for Android arm64 into $SYSROOT..."
-mkdir -p "$XORG_DEPS_DIR"
+sync_pc_files() {
+  mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
+  cp -rn "$SYSROOT/lib/pkgconfig/"*.pc "$SYSROOT/lib/aarch64-linux-android/pkgconfig/" 2>/dev/null || true
+  cp -rn "$SYSROOT/share/pkgconfig/"*.pc "$SYSROOT/lib/aarch64-linux-android/pkgconfig/" 2>/dev/null || true
+}
 
 build_autotools_dep() {
   local name="$1"
   local url="$2"
-  shift 2
+  local pc_check="$3"
+  shift 3
   local src_dir="$XORG_DEPS_DIR/$name"
+
+  echo "==> Building $name ($pc_check) into $SYSROOT..."
   if [ ! -d "$src_dir" ]; then
     git clone --depth 1 "$url" "$src_dir"
   fi
@@ -156,24 +166,37 @@ build_autotools_dep() {
   make -j"$(nproc)"
   make install
   popd >/dev/null
+
+  sync_pc_files
+  if [ -n "$pc_check" ]; then
+    "$PKG_WRAPPER" --exists "$pc_check" || {
+      echo "ERROR: Package '$pc_check' not found in pkg-config after installing $name"
+      exit 1
+    }
+  fi
 }
 
-build_autotools_dep "xorgproto" "https://gitlab.freedesktop.org/xorg/proto/xorgproto.git"
-build_autotools_dep "libxtrans" "https://gitlab.freedesktop.org/xorg/lib/libxtrans.git"
-build_autotools_dep "xcb-proto" "https://gitlab.freedesktop.org/xorg/proto/xcbproto.git"
-build_autotools_dep "libxcb" "https://gitlab.freedesktop.org/xorg/lib/libxcb.git" --enable-xkb --disable-xevie --disable-xprint
-build_autotools_dep "libXau" "https://gitlab.freedesktop.org/xorg/lib/libxau.git"
-build_autotools_dep "libXdmcp" "https://gitlab.freedesktop.org/xorg/lib/libxdmcp.git"
-build_autotools_dep "libX11" "https://gitlab.freedesktop.org/xorg/lib/libx11.git" --enable-malloc0returnsnull=yes --disable-specs
-build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.git" --disable-specs
-build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" --disable-specs
-build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" --disable-specs
-build_autotools_dep "xcb-util-keysyms" "https://gitlab.freedesktop.org/xorg/lib/xcb-keysyms.git"
-build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git"
+echo "==> Building X11 & XCB dependencies for Android arm64 into $SYSROOT..."
+mkdir -p "$XORG_DEPS_DIR"
 
-# Asegurar que los .pc de $SYSROOT/share/pkgconfig sean visibles si existen
-mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
-cp -rn "$SYSROOT/lib/pkgconfig/"*.pc "$SYSROOT/lib/aarch64-linux-android/pkgconfig/" 2>/dev/null || true
+# 1. Macros y protocolos base
+build_autotools_dep "util-macros" "https://gitlab.freedesktop.org/xorg/util/macros.git" "xorg-macros"
+build_autotools_dep "xorgproto" "https://gitlab.freedesktop.org/xorg/proto/xorgproto.git" "xproto"
+build_autotools_dep "xcb-proto" "https://gitlab.freedesktop.org/xorg/proto/xcbproto.git" "xcb-proto"
+build_autotools_dep "libxtrans" "https://gitlab.freedesktop.org/xorg/lib/libxtrans.git" "xtrans"
+
+# 2. libXau y libXdmcp ANTES de libxcb
+build_autotools_dep "libXau" "https://gitlab.freedesktop.org/xorg/lib/libxau.git" "xau"
+build_autotools_dep "libXdmcp" "https://gitlab.freedesktop.org/xorg/lib/libxdmcp.git" "xdmcp"
+build_autotools_dep "libxcb" "https://gitlab.freedesktop.org/xorg/lib/libxcb.git" "xcb xcb-dri3 xcb-present xcb-randr xcb-xfixes xcb-sync xcb-shm" --enable-xkb --disable-xevie --disable-xprint
+
+# 3. Librerías X11, extensiones y utilidades XCB
+build_autotools_dep "libX11" "https://gitlab.freedesktop.org/xorg/lib/libx11.git" "x11 x11-xcb" --enable-malloc0returnsnull=yes --disable-specs
+build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.git" "xext" --disable-specs
+build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" "xfixes" --disable-specs
+build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" "xrandr" --disable-specs
+build_autotools_dep "xcb-util-keysyms" "https://gitlab.freedesktop.org/xorg/lib/xcb-keysyms.git" "xcb-keysyms"
+build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
 
 SRC_DIR="."
 if [ -d "mesa/src" ]; then
@@ -200,6 +223,9 @@ ninja -C /tmp/build-host \
   src/panfrost/clc/panfrost_compile
 
 export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$PATH"
+command -v mesa_clc >/dev/null || { echo "ERROR: mesa_clc missing"; exit 1; }
+command -v vtn_bindgen2 >/dev/null || { echo "ERROR: vtn_bindgen2 missing"; exit 1; }
+command -v panfrost_compile >/dev/null || { echo "ERROR: panfrost_compile missing"; exit 1; }
 
 echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64 with platforms=$PLATFORMS..."
 rm -rf build-android
@@ -227,9 +253,10 @@ echo "HAVE_PAN_KMOD_KBASE confirmed in build-android/build.ninja"
 
 ninja -C build-android
 
-echo "==> Collecting artifacts into dist/..."
+echo "==> Collecting & verifying artifacts into dist/..."
 mkdir -p dist
 rm -f dist/*
 find build-android -name "libvulkan_panfrost.so" -exec cp {} dist/ \;
 find build-android -name "*panfrost*icd*.json" -exec cp {} dist/ \;
+[ -s "dist/libvulkan_panfrost.so" ] || { echo "ERROR: dist/libvulkan_panfrost.so missing or empty"; exit 1; }
 ls -lh dist/
