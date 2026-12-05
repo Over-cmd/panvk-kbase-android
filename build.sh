@@ -38,8 +38,6 @@ if command -v apt-get >/dev/null 2>&1; then
     gettext \
     glslang-tools \
     spirv-tools \
-    libspirv-tools-dev \
-    spirv-headers-dev \
     flex \
     bison \
     git \
@@ -63,6 +61,31 @@ if command -v apt-get >/dev/null 2>&1; then
     python3-xcbgen
 
   sudo apt-get install -y libllvmspirvlib-22-dev || sudo apt-get install -y libllvmspirvlib-dev
+
+  APT_SPIRV_PKGS="$(apt-cache search --names-only 'spirv.*(dev|headers|tools)' | awk '{print $1}' | grep -E 'dev$' || true)"
+  if [ -n "$APT_SPIRV_PKGS" ]; then
+    sudo apt-get install -y $APT_SPIRV_PKGS || true
+  fi
+fi
+
+if ! pkg-config --exists SPIRV-Tools 2>/dev/null && ! cmake --find-package -DNAME=SPIRV-Tools -DCOMPILER_ID=GNU -DLANGUAGE=CXX -DMODE=EXIST 2>/dev/null; then
+  echo "==> Building real SPIRV-Headers and SPIRV-Tools from Khronos for host..."
+  rm -rf /tmp/SPIRV-Headers-src /tmp/build-spirv-headers /tmp/SPIRV-Tools-src /tmp/build-spirv-tools
+  git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git /tmp/SPIRV-Headers-src
+  cmake -G Ninja -S /tmp/SPIRV-Headers-src -B /tmp/build-spirv-headers \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr/local
+  ninja -C /tmp/build-spirv-headers install
+
+  git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Tools.git /tmp/SPIRV-Tools-src
+  cmake -G Ninja -S /tmp/SPIRV-Tools-src -B /tmp/build-spirv-tools \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr/local \
+    -DSPIRV-Headers_SOURCE_DIR=/tmp/SPIRV-Headers-src \
+    -DSPIRV_SKIP_TESTS=ON \
+    -DSPIRV_WERROR=OFF
+  ninja -C /tmp/build-spirv-tools install
+  sudo ldconfig 2>/dev/null || true
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
@@ -74,6 +97,7 @@ MESON_BIN="$(command -v meson || find / -name "meson" -type f -executable 2>/dev
 [ -n "$MESON_BIN" ] && [ -x "$MESON_BIN" ] || { echo "ERROR: meson executable not found"; exit 1; }
 MESON_DIR="$(dirname "$MESON_BIN")"
 HOST_PATH="$MESON_DIR:$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+HOST_PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:/usr/local/lib/x86_64-linux-gnu/pkgconfig:/usr/local/share/pkgconfig"
 
 echo "==> Ensuring Android sdkmanager & NDK..."
 mkdir -p "$SDK_ROOT"
@@ -112,6 +136,8 @@ env -i \
   AR="/usr/bin/ar" \
   LD="/usr/bin/ld" \
   PKG_CONFIG="/usr/bin/pkg-config" \
+  PKG_CONFIG_PATH="$HOST_PKG_CONFIG_PATH" \
+  CMAKE_PREFIX_PATH="/usr/local" \
   "$MESON_BIN" setup /tmp/build-host "$SRC_DIR" \
     -Dbuildtype=release \
     -Dplatforms=[] \
@@ -126,6 +152,8 @@ env -i \
 
 env -i \
   PATH="$HOST_PATH" \
+  PKG_CONFIG_PATH="$HOST_PKG_CONFIG_PATH" \
+  CMAKE_PREFIX_PATH="/usr/local" \
   ninja -C /tmp/build-host \
     src/compiler/clc/mesa_clc \
     src/compiler/spirv/vtn_bindgen2 \
