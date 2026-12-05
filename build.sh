@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export GIT_TERMINAL_PROMPT=0
+
 NDK="${NDK:-/usr/local/lib/android/sdk/ndk/29.0.14206865}"
 API="${API:-29}"
 SYSROOT="${SYSROOT:-/tmp/android-sysroot}"
@@ -209,7 +211,7 @@ build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.g
 build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" "xfixes" --disable-specs
 build_autotools_dep "libXrender" "https://gitlab.freedesktop.org/xorg/lib/libxrender.git" "xrender"
 build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" "xrandr" --disable-specs
-build_autotools_dep "xcb-util-keysyms" "https://gitlab.freedesktop.org/xorg/lib/xcb-keysyms.git" "xcb-keysyms"
+build_autotools_dep "xcb-util-keysyms" "https://gitlab.freedesktop.org/xorg/lib/xcb-util-keysyms.git" "xcb-keysyms"
 build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
 
 SRC_DIR="."
