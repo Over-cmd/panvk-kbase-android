@@ -75,7 +75,8 @@ if ! pkg-config --exists SPIRV-Tools 2>/dev/null && ! cmake --find-package -DNAM
   cmake -G Ninja -S /tmp/SPIRV-Headers-src -B /tmp/build-spirv-headers \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr/local
-  ninja -C /tmp/build-spirv-headers install
+  ninja -C /tmp/build-spirv-headers
+  sudo ninja -C /tmp/build-spirv-headers install
 
   git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Tools.git /tmp/SPIRV-Tools-src
   cmake -G Ninja -S /tmp/SPIRV-Tools-src -B /tmp/build-spirv-tools \
@@ -84,7 +85,8 @@ if ! pkg-config --exists SPIRV-Tools 2>/dev/null && ! cmake --find-package -DNAM
     -DSPIRV-Headers_SOURCE_DIR=/tmp/SPIRV-Headers-src \
     -DSPIRV_SKIP_TESTS=ON \
     -DSPIRV_WERROR=OFF
-  ninja -C /tmp/build-spirv-tools install
+  ninja -C /tmp/build-spirv-tools
+  sudo ninja -C /tmp/build-spirv-tools install
   sudo ldconfig 2>/dev/null || true
 fi
 
