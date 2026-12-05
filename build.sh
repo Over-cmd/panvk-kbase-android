@@ -201,7 +201,7 @@ env -i \
 
 export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$HOST_PATH"
 
-mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include"
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils"
 
 # Android Bionic includes pthread in libc; provide libpthread so -lpthread succeeds in autotools builds
 "$ANDROID_AR" rcs "$SYSROOT/lib/libpthread.a"
@@ -243,6 +243,69 @@ cat <<'EOF' > "$SYSROOT/include/values.h"
 #endif
 #ifndef MINLONG
 #define MINLONG LONG_MIN
+#endif
+
+#endif
+EOF
+
+# Android NDK lacks AOSP <cutils/native_handle.h>; provide compatibility header for vk_android_native_buffer.h
+cat <<'EOF' > "$SYSROOT/include/cutils/native_handle.h"
+#ifndef _ANDROID_CUTILS_NATIVE_HANDLE_COMPAT_H
+#define _ANDROID_CUTILS_NATIVE_HANDLE_COMPAT_H
+
+#include <stdlib.h>
+#include <unistd.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct native_handle {
+    int version;
+    int numFds;
+    int numInts;
+    int data[0];
+} native_handle_t;
+
+typedef const native_handle_t* buffer_handle_t;
+
+static inline native_handle_t* native_handle_create(int numFds, int numInts) {
+    if (numFds < 0 || numInts < 0) {
+        return NULL;
+    }
+    size_t extra = (size_t)numFds + (size_t)numInts;
+    native_handle_t* h = (native_handle_t*)calloc(1, sizeof(native_handle_t) + extra * sizeof(int));
+    if (!h) {
+        return NULL;
+    }
+    h->version = sizeof(native_handle_t);
+    h->numFds = numFds;
+    h->numInts = numInts;
+    return h;
+}
+
+static inline int native_handle_close(const native_handle_t* h) {
+    if (!h) {
+        return 0;
+    }
+    for (int i = 0; i < h->numFds; i++) {
+        if (h->data[i] >= 0) {
+            close(h->data[i]);
+        }
+    }
+    return 0;
+}
+
+static inline int native_handle_delete(native_handle_t* h) {
+    if (!h) {
+        return 0;
+    }
+    free(h);
+    return 0;
+}
+
+#ifdef __cplusplus
+}
 #endif
 
 #endif
