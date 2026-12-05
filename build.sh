@@ -353,13 +353,16 @@ static inline int native_handle_delete(native_handle_t* h) {
 #endif
 EOF
 
-# Android NDK lacks libsync's sync_wait(); provide poll-based compatibility in <sync.h>
+# Android NDK lacks libsync's sync_wait() and sync_merge(); provide compatibility in <sync.h>
 cat <<'EOF' > "$SYSROOT/include/sync.h"
 #ifndef _ANDROID_SYNC_WAIT_COMPAT_H
 #define _ANDROID_SYNC_WAIT_COMPAT_H
 
 #include <errno.h>
+#include <linux/sync_file.h>
 #include <poll.h>
+#include <string.h>
+#include <sys/ioctl.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -400,6 +403,31 @@ static inline int sync_wait(int fd, int timeout_ms) {
     return 0;
 }
 
+static inline int sync_merge(const char *name, int fd1, int fd2) {
+    struct sync_merge_data data;
+    int ret;
+
+    if (fd1 < 0 || fd2 < 0) {
+        errno = EBADF;
+        return -1;
+    }
+
+    memset(&data, 0, sizeof(data));
+    data.fd2 = fd2;
+    if (name) {
+        strncpy(data.name, name, sizeof(data.name) - 1);
+    }
+
+    do {
+        ret = ioctl(fd1, SYNC_IOC_MERGE, &data);
+    } while (ret < 0 && errno == EINTR);
+
+    if (ret < 0) {
+        return -1;
+    }
+    return data.fence;
+}
+
 #ifdef __cplusplus
 }
 #endif
@@ -432,7 +460,7 @@ export ACLOCAL="aclocal -I $SYSROOT/share/aclocal -I /usr/share/aclocal"
 export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h"
 export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h"
 export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h"
-export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib"
+export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib -llog"
 
 cat <<EOF > "$CROSS_FILE"
 [binaries]
@@ -445,8 +473,8 @@ pkg-config = '$PKG_WRAPPER'
 [built-in options]
 c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h']
 cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h']
-c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
-cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
+c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-llog']
+cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-llog']
 
 [host_machine]
 system = 'android'
