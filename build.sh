@@ -78,7 +78,7 @@ yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
 [ -x "$CC" ] || { echo "ERROR: Missing compiler $CC"; exit 1; }
 [ -x "$CXX" ] || { echo "ERROR: Missing compiler $CXX"; exit 1; }
 
-mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/include"
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include"
 
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
 
@@ -115,6 +115,8 @@ EOF
 export PKG_CONFIG="$PKG_WRAPPER"
 export PKG_CONFIG_LIBDIR="$TARGET_PC_DIRS"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+export ACLOCAL_PATH="$SYSROOT/share/aclocal:/usr/share/aclocal"
+export ACLOCAL="aclocal -I $SYSROOT/share/aclocal -I /usr/share/aclocal"
 export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
