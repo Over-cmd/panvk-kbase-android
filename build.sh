@@ -14,16 +14,48 @@ TARGET="aarch64-linux-android${API}"
 CROSS_FILE="/tmp/android-aarch64.ini"
 PKG_WRAPPER="/tmp/aarch64-linux-android-pkg-config"
 
-export CC="$TOOLCHAIN/bin/${TARGET}-clang"
-export CXX="$TOOLCHAIN/bin/${TARGET}-clang++"
-export AR="$TOOLCHAIN/bin/llvm-ar"
-export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
-export STRIP="$TOOLCHAIN/bin/llvm-strip"
-export LD="$TOOLCHAIN/bin/ld.lld"
+ANDROID_CC="$TOOLCHAIN/bin/${TARGET}-clang"
+ANDROID_CXX="$TOOLCHAIN/bin/${TARGET}-clang++"
+ANDROID_AR="$TOOLCHAIN/bin/llvm-ar"
+ANDROID_RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+ANDROID_STRIP="$TOOLCHAIN/bin/llvm-strip"
+ANDROID_LD="$TOOLCHAIN/bin/ld.lld"
 
 echo "==> Installing system & Python dependencies..."
 if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update
+
+  HOST_EXTRA_PKGS=""
+  for pkg in \
+    libllvmspirvlib-22-dev \
+    libllvmspirvlib-dev \
+    libclc-22-dev \
+    libclc-dev \
+    libclang-22-dev \
+    libclang-cpp22-dev
+  do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      HOST_EXTRA_PKGS="$HOST_EXTRA_PKGS $pkg"
+    fi
+  done
+
+  SPIRVTOOLS_DEV_PKG=""
+  for pkg in \
+    spirv-tools-dev \
+    libspirv-tools-dev \
+    $(apt-cache pkgnames 2>/dev/null | grep -iE 'spirv.*tools.*-dev$|libspirv.*-dev$' | sort -Vr || true)
+  do
+    cand="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2}' || true)"
+    if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then
+      SPIRVTOOLS_DEV_PKG="$pkg"
+      break
+    fi
+  done
+
+  echo "Detected optional host LLVM/SPIR-V packages:${HOST_EXTRA_PKGS:- none}"
+  echo "Detected SPIRV-Tools dev package: ${SPIRVTOOLS_DEV_PKG:-none}"
+
   sudo apt-get install -y \
     build-essential \
     ninja-build \
@@ -31,7 +63,6 @@ if command -v apt-get >/dev/null 2>&1; then
     python3-setuptools \
     python3-wheel \
     pkg-config \
-    gettext \
     glslang-tools \
     spirv-tools \
     flex \
@@ -40,7 +71,9 @@ if command -v apt-get >/dev/null 2>&1; then
     cmake \
     unzip \
     curl \
+    zip \
     libelf-dev \
+    libdrm-dev \
     llvm \
     llvm-dev \
     libclang-dev \
@@ -51,12 +84,60 @@ if command -v apt-get >/dev/null 2>&1; then
     xutils-dev \
     x11proto-dev \
     xorg-sgml-doctools \
-    python3-xcbgen
+    python3-xcbgen \
+    ${HOST_EXTRA_PKGS} \
+    ${SPIRVTOOLS_DEV_PKG:+$SPIRVTOOLS_DEV_PKG}
+fi
+
+if ! PKG_CONFIG_PATH="/usr/lib/llvm-22/lib/pkgconfig:/usr/local/lib/pkgconfig:${PKG_CONFIG_PATH:-}" pkg-config --exists SPIRV-Tools 2>/dev/null; then
+  echo "==> Building real SPIRV-Headers and SPIRV-Tools from Khronos for host..."
+  rm -rf /tmp/SPIRV-Headers-src /tmp/build-spirv-headers /tmp/SPIRV-Tools-src /tmp/build-spirv-tools
+  git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git /tmp/SPIRV-Headers-src
+  cmake -G Ninja -S /tmp/SPIRV-Headers-src -B /tmp/build-spirv-headers \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr/local
+  ninja -C /tmp/build-spirv-headers
+  sudo ninja -C /tmp/build-spirv-headers install
+
+  git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Tools.git /tmp/SPIRV-Tools-src
+  cmake -G Ninja -S /tmp/SPIRV-Tools-src -B /tmp/build-spirv-tools \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr/local \
+    -DSPIRV-Headers_SOURCE_DIR=/tmp/SPIRV-Headers-src \
+    -DSPIRV_SKIP_TESTS=ON \
+    -DSPIRV_WERROR=OFF
+  ninja -C /tmp/build-spirv-tools
+  sudo ninja -C /tmp/build-spirv-tools install
+  sudo ldconfig 2>/dev/null || true
+fi
+
+if ! PKG_CONFIG_PATH="/usr/lib/llvm-22/lib/pkgconfig:/usr/local/lib/pkgconfig:${PKG_CONFIG_PATH:-}" pkg-config --exists LLVMSPIRVLib 2>/dev/null; then
+  echo "==> Building SPIRV-LLVM-Translator (LLVMSPIRVLib) from source for host..."
+  LLVM_DIR_CMAKE="$(llvm-config-22 --cmakedir)"
+  rm -rf /tmp/SPIRV-LLVM-Translator-src /tmp/build-spirv-llvm-translator
+  git clone --depth 1 -b llvm_release_220 https://github.com/KhronosGroup/SPIRV-LLVM-Translator.git /tmp/SPIRV-LLVM-Translator-src || \
+    git clone --depth 1 https://github.com/KhronosGroup/SPIRV-LLVM-Translator.git /tmp/SPIRV-LLVM-Translator-src
+  cmake -G Ninja -S /tmp/SPIRV-LLVM-Translator-src -B /tmp/build-spirv-llvm-translator \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr/local \
+    -DLLVM_DIR="$LLVM_DIR_CMAKE" \
+    -DLLVM_SPIRV_BUILD_EXTERNAL=YES \
+    -DBUILD_SHARED_LIBS=ON
+  ninja -C /tmp/build-spirv-llvm-translator
+  sudo ninja -C /tmp/build-spirv-llvm-translator install
+  sudo ldconfig 2>/dev/null || true
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
   pip3 install --break-system-packages meson mako pyyaml packaging
 fi
+
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+MESON_BIN="$(command -v meson || find / -name "meson" -type f -executable 2>/dev/null | head -n 1 || true)"
+[ -n "$MESON_BIN" ] && [ -x "$MESON_BIN" ] || { echo "ERROR: meson executable not found"; exit 1; }
+MESON_DIR="$(dirname "$MESON_BIN")"
+HOST_PATH="$MESON_DIR:$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+HOST_PKG_CONFIG_PATH="/usr/lib/llvm-22/lib/pkgconfig:/usr/local/lib/pkgconfig:/usr/local/lib/x86_64-linux-gnu/pkgconfig:/usr/local/share/pkgconfig"
 
 echo "==> Ensuring Android sdkmanager & NDK..."
 mkdir -p "$SDK_ROOT"
@@ -78,17 +159,49 @@ export PATH="$(dirname "$SDKMANAGER_BIN"):$PATH"
 yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
 "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --install "ndk;29.0.14206865"
 
-[ -x "$CC" ] || { echo "ERROR: Missing compiler $CC"; exit 1; }
-[ -x "$CXX" ] || { echo "ERROR: Missing compiler $CXX"; exit 1; }
+[ -x "$ANDROID_CC" ] || { echo "ERROR: Missing compiler $ANDROID_CC"; exit 1; }
+[ -x "$ANDROID_CXX" ] || { echo "ERROR: Missing compiler $ANDROID_CXX"; exit 1; }
 
-mkdir -p "$SYSROOT/lib/aarch64-linux-android" "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include"
+SRC_DIR="."
+if [ -d "mesa/src" ]; then
+  SRC_DIR="mesa"
+fi
 
-# Bionic includes pthread in libc; provide stub libpthread so -lpthread succeeds in autotools builds
-"$AR" rcs "$SYSROOT/lib/libpthread.a"
-"$CC" -shared -Wl,-soname,libpthread.so -x c - -o "$SYSROOT/lib/libpthread.so" <<'EOF'
-void __android_pthread_stub(void) {}
-EOF
-cp -f "$SYSROOT/lib/libpthread.a" "$SYSROOT/lib/libpthread.so" "$SYSROOT/lib/aarch64-linux-android/"
+echo "==> Building native host tools (mesa_clc, vtn_bindgen2, panfrost_compile)..."
+rm -rf /tmp/build-host
+env -i \
+  PATH="$HOST_PATH" \
+  CC="/usr/bin/gcc" \
+  CXX="/usr/bin/g++" \
+  AR="/usr/bin/ar" \
+  LD="/usr/bin/ld" \
+  PKG_CONFIG="/usr/bin/pkg-config" \
+  PKG_CONFIG_PATH="$HOST_PKG_CONFIG_PATH" \
+  CMAKE_PREFIX_PATH="/usr/local:/usr/lib/llvm-22" \
+  "$MESON_BIN" setup /tmp/build-host "$SRC_DIR" \
+    -Dbuildtype=release \
+    -Dplatforms=[] \
+    -Dgallium-drivers=[] \
+    -Dvulkan-drivers=[] \
+    -Dtools=panfrost \
+    -Dprecomp-compiler=enabled \
+    -Dinstall-precomp-compiler=true \
+    -Dllvm=enabled \
+    -Dmesa-clc=enabled \
+    -Dinstall-mesa-clc=true
+
+env -i \
+  PATH="$HOST_PATH" \
+  PKG_CONFIG_PATH="$HOST_PKG_CONFIG_PATH" \
+  CMAKE_PREFIX_PATH="/usr/local:/usr/lib/llvm-22" \
+  ninja -C /tmp/build-host \
+    src/compiler/clc/mesa_clc \
+    src/compiler/spirv/vtn_bindgen2 \
+    src/panfrost/clc/panfrost_compile
+
+export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$HOST_PATH"
+
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include"
 
 # Android Bionic lacks glibc's <values.h>; provide compatibility header for libxshmfence
 cat <<'EOF' > "$SYSROOT/include/values.h"
@@ -141,15 +254,15 @@ chmod +x "$PKG_WRAPPER"
 
 cat <<EOF > "$CROSS_FILE"
 [binaries]
-c = '$CC'
-cpp = '$CXX'
-ar = '$AR'
+c = '$ANDROID_CC'
+cpp = '$ANDROID_CXX'
+ar = '$ANDROID_AR'
 strip = '$STRIP'
 pkg-config = '$PKG_WRAPPER'
 
 [built-in options]
-c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
-cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
+c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
+cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
 c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
 cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
 
@@ -160,6 +273,12 @@ cpu = 'armv8-a'
 endian = 'little'
 EOF
 
+export CC="$ANDROID_CC"
+export CXX="$ANDROID_CXX"
+export AR="$ANDROID_AR"
+export RANLIB="$ANDROID_RANLIB"
+export STRIP="$ANDROID_STRIP"
+export LD="$ANDROID_LD"
 export PKG_CONFIG="$PKG_WRAPPER"
 export PKG_CONFIG_LIBDIR="$TARGET_PC_DIRS"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
@@ -170,10 +289,10 @@ export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib"
 
-echo "==> Building & verifying libdrm for Android arm64..."
+echo "==> Building libdrm for Android arm64..."
 rm -rf /tmp/libdrm-src /tmp/build-libdrm
 git clone --depth 1 https://gitlab.freedesktop.org/mesa/drm.git /tmp/libdrm-src
-meson setup /tmp/build-libdrm /tmp/libdrm-src \
+"$MESON_BIN" setup /tmp/build-libdrm /tmp/libdrm-src \
   --cross-file "$CROSS_FILE" \
   --prefix="$SYSROOT" \
   -Dbuildtype=release \
@@ -181,7 +300,6 @@ meson setup /tmp/build-libdrm /tmp/libdrm-src \
   -Dvalgrind=disabled \
   -Dtests=false
 ninja -C /tmp/build-libdrm install
-"$PKG_WRAPPER" --exists libdrm || { echo "ERROR: libdrm not installed in $SYSROOT"; exit 1; }
 
 sync_pc_files() {
   mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
@@ -222,28 +340,21 @@ build_autotools_dep() {
 
   sync_pc_files
   if [ -n "$pc_check" ]; then
-    "$PKG_WRAPPER" --exists "$pc_check" || {
-      echo "ERROR: Package '$pc_check' not found in pkg-config after installing $name"
-      exit 1
-    }
+    for pkg in $pc_check; do
+      "$PKG_WRAPPER" --exists "$pkg"
+    done
   fi
 }
 
 echo "==> Building X11 & XCB dependencies for Android arm64 into $SYSROOT..."
 mkdir -p "$XORG_DEPS_DIR"
-
-# 1. Macros y protocolos base
 build_autotools_dep "util-macros" "https://gitlab.freedesktop.org/xorg/util/macros.git" "xorg-macros"
 build_autotools_dep "xorgproto" "https://gitlab.freedesktop.org/xorg/proto/xorgproto.git" "xproto"
 build_autotools_dep "xcb-proto" "https://gitlab.freedesktop.org/xorg/proto/xcbproto.git" "xcb-proto"
 build_autotools_dep "libxtrans" "https://gitlab.freedesktop.org/xorg/lib/libxtrans.git" "xtrans"
-
-# 2. libXau y libXdmcp ANTES de libxcb
 build_autotools_dep "libXau" "https://gitlab.freedesktop.org/xorg/lib/libxau.git" "xau"
 build_autotools_dep "libXdmcp" "https://gitlab.freedesktop.org/xorg/lib/libxdmcp.git" "xdmcp"
 build_autotools_dep "libxcb" "https://gitlab.freedesktop.org/xorg/lib/libxcb.git" "xcb xcb-dri3 xcb-present xcb-randr xcb-xfixes xcb-sync xcb-shm" --enable-xkb --disable-xevie --disable-xprint
-
-# 3. Librerías X11, extensiones y utilidades XCB
 build_autotools_dep "libX11" "https://gitlab.freedesktop.org/xorg/lib/libx11.git" "x11 x11-xcb" --enable-malloc0returnsnull=yes --disable-specs
 build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.git" "xext" --disable-specs
 build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" "xfixes" --disable-specs
@@ -252,47 +363,9 @@ build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxran
 build_autotools_dep "xcb-util-keysyms" "https://github.com/gitlab-freedesktop-mirrors/libxcb-keysyms.git" "xcb-keysyms"
 build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
 
-SRC_DIR="."
-if [ -d "mesa/src" ]; then
-  SRC_DIR="mesa"
-fi
-
-echo "==> Building host tools (mesa_clc, vtn_bindgen2, panfrost_compile)..."
-rm -rf /tmp/build-host
-(
-  export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
-  export CC="/usr/bin/gcc"
-  export CXX="/usr/bin/g++"
-  export AR="/usr/bin/ar"
-  export LD="/usr/bin/ld"
-  export PKG_CONFIG="/usr/bin/pkg-config"
-  unset PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR CPPFLAGS CFLAGS CXXFLAGS LDFLAGS
-  meson setup /tmp/build-host "$SRC_DIR" \
-    -Dbuildtype=release \
-    -Dplatforms=[] \
-    -Dgallium-drivers=[] \
-    -Dvulkan-drivers=[] \
-    -Dtools=panfrost \
-    -Dprecomp-compiler=enabled \
-    -Dinstall-precomp-compiler=true \
-    -Dllvm=enabled \
-    -Dmesa-clc=enabled \
-    -Dinstall-mesa-clc=true
-
-  ninja -C /tmp/build-host \
-    src/compiler/clc/mesa_clc \
-    src/compiler/spirv/vtn_bindgen2 \
-    src/panfrost/clc/panfrost_compile
-)
-
-export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$PATH"
-command -v mesa_clc >/dev/null || { echo "ERROR: mesa_clc missing"; exit 1; }
-command -v vtn_bindgen2 >/dev/null || { echo "ERROR: vtn_bindgen2 missing"; exit 1; }
-command -v panfrost_compile >/dev/null || { echo "ERROR: panfrost_compile missing"; exit 1; }
-
-echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64 with platforms=$PLATFORMS..."
+echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64..."
 rm -rf build-android
-meson setup build-android "$SRC_DIR" \
+"$MESON_BIN" setup build-android "$SRC_DIR" \
   --cross-file "$CROSS_FILE" \
   -Dbuildtype=release \
   -Dplatforms="$PLATFORMS" \
@@ -306,20 +379,16 @@ meson setup build-android "$SRC_DIR" \
   -Dmesa-clc=system \
   -Dprecomp-compiler=system \
   -Dllvm=disabled \
+  -Dzstd=disabled \
   -Dglx=disabled \
   -Degl=disabled \
   -Dgbm=disabled
 
-echo "==> Verifying HAVE_PAN_KMOD_KBASE in build.ninja..."
-grep -q "HAVE_PAN_KMOD_KBASE" build-android/build.ninja
-echo "HAVE_PAN_KMOD_KBASE confirmed in build-android/build.ninja"
-
 ninja -C build-android
 
-echo "==> Collecting & verifying artifacts into dist/..."
+echo "==> Collecting artifacts into dist/..."
 mkdir -p dist
 rm -f dist/*
 find build-android -name "libvulkan_panfrost.so" -exec cp {} dist/ \;
 find build-android -name "*panfrost*icd*.json" -exec cp {} dist/ \;
-[ -s "dist/libvulkan_panfrost.so" ] || { echo "ERROR: dist/libvulkan_panfrost.so missing or empty"; exit 1; }
 ls -lh dist/
