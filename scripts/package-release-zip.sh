@@ -80,11 +80,11 @@ sha = "$SHA256"
 ver = "$VERSION"
 
 if flavor == "adrenotools":
-    name = f"PanVK G52 ({flavor})"
-    desc = f"Mesa PanVK Vulkan driver for Mali-G52 ({flavor}) built for Android arm64."
+    name = "PanVK G52 (AdrenoTools)"
+    desc = "Mesa PanVK Vulkan driver for Mali-G52 (adrenotools) built for Android arm64."
 else:
-    name = f"PanVK G52 ({flavor})"
-    desc = f"Mesa PanVK Vulkan driver for Mali-G52 ({flavor}) built for Android arm64."
+    name = "PanVK G52 (X11)"
+    desc = "Mesa PanVK Vulkan driver for Mali-G52 (x11) built for Android arm64."
 
 meta = {
     "schemaVersion": 1,
@@ -136,6 +136,10 @@ else
         [ -e "$f" ] && cp -P "$f" "$STAGE/shims/"
       done
     done
+  fi
+  if [ -z "$(ls -A "$STAGE/shims" 2>/dev/null)" ]; then
+    echo "Error: No shim libraries found in $ROOT/shims or $SYSROOT/lib for flavor 'x11'" >&2
+    exit 1
   fi
   (cd "$STAGE" && zip -q -r "$OUT_DIR/$ZIP_NAME" libvulkan_panfrost.so shims meta.json)
 fi
