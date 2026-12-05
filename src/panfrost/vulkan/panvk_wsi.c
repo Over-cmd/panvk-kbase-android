@@ -14,6 +14,7 @@
 #include "panvk_perf_knobs.h"
 #include "panvk_physical_device.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -231,9 +232,11 @@ panvk_wsi_android_get_present_rectangles(VkIcdSurfaceBase *surface,
 
 static struct wsi_image *
 panvk_android_swapchain_get_wsi_image(struct wsi_swapchain *swapchain,
-                                     uint32_t image_index)
+                                      uint32_t image_index)
 {
    struct panvk_android_swapchain *chain = (struct panvk_android_swapchain *)swapchain;
+   if (!chain || image_index >= 4)
+      return NULL;
    return &chain->images[image_index].base;
 }
 
@@ -245,6 +248,12 @@ panvk_android_swapchain_acquire_next_image(
 {
    struct panvk_android_swapchain *chain = (struct panvk_android_swapchain *)swapchain;
 
+   fprintf(stderr, "[PANVK_DBG] panvk_acq enter chain=%p info=%p idx_ptr=%p count=%u next=%u\n",
+           (void *)chain, (const void *)info, (void *)image_index,
+           chain ? chain->base.image_count : 0,
+           chain ? chain->next_image : 0);
+   fflush(stderr);
+
    mesa_loge("panvk_acq enter chain=%p count=%u next=%u sem=%p fence=%p",
              chain,
              chain ? chain->base.image_count : 0,
@@ -252,24 +261,33 @@ panvk_android_swapchain_acquire_next_image(
              info ? (void *)(uintptr_t)info->semaphore : NULL,
              info ? (void *)(uintptr_t)info->fence : NULL);
 
+   if (!chain || !info || !image_index || chain->base.image_count == 0 || chain->base.image_count > 4) {
+      mesa_loge("panvk_acq invalid args chain=%p info=%p idx=%p count=%u",
+                chain, info, image_index, chain ? chain->base.image_count : 0);
+      return VK_ERROR_INITIALIZATION_FAILED;
+   }
+
    if (chain->has_present_thread) {
       /* Only images the present thread is done with come back. */
       VkResult result =
          wsi_queue_pull(&chain->acquire_queue, image_index, info->timeout);
       if (result == VK_TIMEOUT && info->timeout == 0) {
          mesa_loge("panvk_acq exit present_thread timeout->NOT_READY idx=%u",
-                   image_index ? *image_index : UINT32_MAX);
+                   *image_index);
          return VK_NOT_READY;
       }
       mesa_loge("panvk_acq exit present_thread res=%d idx=%u",
-                result, image_index ? *image_index : UINT32_MAX);
+                result, *image_index);
       return result;
    }
 
-   uint32_t idx = chain->next_image;
-   chain->next_image = (chain->next_image + 1) % chain->base.image_count;
+   uint32_t idx = chain->next_image % chain->base.image_count;
+   chain->next_image = (idx + 1) % chain->base.image_count;
    *image_index = idx;
 
+   fprintf(stderr, "[PANVK_DBG] panvk_acq exit idx=%u next_after=%u\n",
+           idx, chain->next_image);
+   fflush(stderr);
    mesa_loge("panvk_acq exit idx=%u next_after=%u", idx, chain->next_image);
    return VK_SUCCESS;
 }
@@ -286,7 +304,9 @@ panvk_android_swapchain_release_images(struct wsi_swapchain *swapchain,
       if (indices[i] >= swapchain->image_count)
          return VK_ERROR_OUT_OF_DATE_KHR;
 
-      swapchain->get_wsi_image(swapchain, indices[i])->acquired = false;
+      struct wsi_image *img = swapchain->get_wsi_image(swapchain, indices[i]);
+      if (img)
+         img->acquired = false;
       if (chain->has_present_thread)
          wsi_queue_push(&chain->acquire_queue, indices[i]);
    }
@@ -525,13 +545,13 @@ panvk_wsi_android_create_swapchain(
     chain->base.blit.type = WSI_SWAPCHAIN_NO_BLIT;
     chain->base.destroy = panvk_android_swapchain_destroy;
     chain->base.get_wsi_image = panvk_android_swapchain_get_wsi_image;
-   chain->base.acquire_next_image = panvk_android_swapchain_acquire_next_image;
-   chain->base.queue_present = panvk_android_swapchain_queue_present;
-   chain->base.wait_for_present = panvk_android_swapchain_wait_for_present2;
-   chain->base.wait_for_present2 = panvk_android_swapchain_wait_for_present2;
-   chain->base.release_images = panvk_android_swapchain_release_images;
-   chain->base.image_count = num_images;
-   chain->next_image = 0;
+    chain->base.acquire_next_image = panvk_android_swapchain_acquire_next_image;
+    chain->base.queue_present = panvk_android_swapchain_queue_present;
+    chain->base.wait_for_present = panvk_android_swapchain_wait_for_present2;
+    chain->base.wait_for_present2 = panvk_android_swapchain_wait_for_present2;
+    chain->base.release_images = panvk_android_swapchain_release_images;
+    chain->base.image_count = num_images;
+    chain->next_image = 0;
 
    VkIcdSurfaceAndroid *android_surface = (VkIcdSurfaceAndroid *)surface;
    chain->window = android_surface->window;
@@ -773,42 +793,8 @@ panvk_wsi_finish(struct panvk_physical_device *physical_device)
    wsi_device_finish(&physical_device->wsi_device, &instance->vk.alloc);
 }
 
-/* ---- csf-v11 233: PANVK_FPS_LOG present counter ----
- *
- * PANVK_FPS_LOG=<path> (appended; a "%p" in the path becomes the pid)
- * counts the presents this driver sees:
- *  - vkQueuePresentKHR (wsi_common): the X11 swapchain that PanPlay's Wine
- *    games use (Xlib/XCB surface, software PutImage / MIT-SHM present to
- *    the built-in X server), Wayland, and the PanVK Android surface
- *    swapchain that PanProbe uses;
- *  - vkQueueSignalReleaseImageANDROID: the Android loader's own swapchain,
- *    when PanVK is loaded as the system driver.
- * After PANVK_FPS_LOG_MS (default 1000, at least 100) ms of presents, one
- * line:
- *
- *   fps t_ms=<ms since the first present> frames=<n> fps=<x.x>
- *       avg_ms=<x.xx> max_ms=<x.xx> total=<N>
- *
- * frames, avg_ms and max_ms are over the frame times (time between two
- * presents) of that interval, fps = frames / interval, total counts every
- * present so far. An "fps-summary" line with the same fields over the whole
- * run, plus reason=swapchain|exit, is written at vkDestroySwapchainKHR and
- * at driver unload or process exit, each only if there were presents since
- * the previous summary; the interval in progress is written first, so the
- * fps lines add up to the summary. A process that never presents writes
- * nothing: the file is opened at the first present and starts with a
- * "# panvk-fps" line (driver version, pid, interval, wall clock of the
- * first present). Counts are per process (all devices and swapchains).
- *
- * The variables are read once per process, at the first present (or
- * swapchain destroy). After that, with PANVK_FPS_LOG unset, the present path
- * reads one global and calls wsi_common as before.
- *
- * Only appended to this file (nothing above changes), so patches made
- * without it still apply to it without an offset.
- */
+/* ---- csf-v11 233: PANVK_FPS_LOG present counter ---- */
 #include <inttypes.h>
-#include <stdio.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -824,7 +810,6 @@ panvk_wsi_finish(struct panvk_physical_device *physical_device)
 #include "vk_common_entrypoints.h"
 #include "wsi_common_entrypoints.h"
 
-/* 0 = not read yet, 1 = off, 2 = on. */
 static int panvk_fps_state;
 static simple_mtx_t panvk_fps_lock = SIMPLE_MTX_INITIALIZER;
 static struct {
@@ -861,7 +846,6 @@ panvk_fps_log_init(void)
    simple_mtx_unlock(&panvk_fps_lock);
 }
 
-/* True when PANVK_FPS_LOG is set; reads the variables at the first call. */
 static inline bool
 panvk_fps_enabled(void)
 {
@@ -874,7 +858,6 @@ panvk_fps_enabled(void)
    return state == 2;
 }
 
-/* Lock held. The pid is the presenting process's (expanded at open). */
 static void
 panvk_fps_log_open(void)
 {
@@ -906,7 +889,6 @@ panvk_fps_log_open(void)
              panvk_fps.interval_ns / 1000000);
 }
 
-/* Lock held. */
 static void
 panvk_fps_log_line(const char *kind, const char *reason, uint64_t span_ns,
                    uint64_t frames, uint64_t max_ns)
@@ -927,7 +909,6 @@ panvk_fps_log_line(const char *kind, const char *reason, uint64_t span_ns,
       mesa_logi("panvk: %s", line);
 }
 
-/* Lock held: the interval in progress, if it has frames. */
 static void
 panvk_fps_log_flush_window(void)
 {
@@ -940,8 +921,6 @@ panvk_fps_log_flush_window(void)
    panvk_fps.win_max_ns = 0;
 }
 
-/* [now] is taken before the present call, so it is the time the
- * application presented. */
 static void
 panvk_fps_log_present(uint64_t now)
 {
@@ -954,7 +933,6 @@ panvk_fps_log_present(uint64_t now)
    if (!panvk_fps.total) {
       panvk_fps.first_ns = panvk_fps.win_start_ns = now;
    } else {
-      /* Two presenting threads can take their times out of order. */
       if (now < panvk_fps.last_ns)
          now = panvk_fps.last_ns;
       const uint64_t dt = now - panvk_fps.last_ns;
@@ -983,7 +961,6 @@ panvk_fps_log_summary(const char *reason, bool last)
       panvk_fps.summary_total = panvk_fps.total;
    }
    if (last) {
-      /* Driver unload or exit: nothing is written after this. */
       panvk_fps.done = true;
       if (panvk_fps.fp)
          fclose(panvk_fps.fp);
@@ -992,8 +969,6 @@ panvk_fps_log_summary(const char *reason, bool last)
    simple_mtx_unlock(&panvk_fps_lock);
 }
 
-/* Registered once, when PANVK_FPS_LOG is set. A shared library's atexit
- * handler also runs at its dlclose (bionic and glibc). */
 static void
 panvk_fps_log_atexit(void)
 {
@@ -1009,7 +984,6 @@ panvk_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *pPresentInfo)
    const uint64_t now = os_time_get_nano();
    VkResult result = wsi_QueuePresentKHR(queue, pPresentInfo);
 
-   /* VK_SUCCESS or VK_SUBOPTIMAL_KHR: the image was queued for display. */
    if (result >= 0)
       panvk_fps_log_present(now);
    return result;
