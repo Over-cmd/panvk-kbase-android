@@ -7,7 +7,7 @@ NDK="${NDK:-/usr/local/lib/android/sdk/ndk/29.0.14206865}"
 API="${API:-29}"
 SYSROOT="${SYSROOT:-/tmp/android-sysroot}"
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-PLATFORMS="${PLATFORMS:-android,x11}"
+PLATFORMS="${PLATFORMS:-x11}"
 XORG_DEPS_DIR="${XORG_DEPS_DIR:-/tmp/xorg-aarch64-src}"
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 TARGET="aarch64-linux-android${API}"
@@ -284,8 +284,8 @@ strip = '$STRIP'
 pkg-config = '$PKG_WRAPPER'
 
 [built-in options]
-c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
-cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
+c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
+cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
 c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
 cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
 
@@ -370,14 +370,12 @@ build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxran
 build_autotools_dep "xcb-util-keysyms" "https://github.com/gitlab-freedesktop-mirrors/libxcb-keysyms.git" "xcb-keysyms"
 build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
 
-echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64..."
+echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64 with platforms=$PLATFORMS..."
 rm -rf build-android
 "$MESON_BIN" setup build-android "$SRC_DIR" \
   --cross-file "$CROSS_FILE" \
   -Dbuildtype=release \
   -Dplatforms="$PLATFORMS" \
-  -Dplatform-sdk-version="$API" \
-  -Dandroid-stub=true \
   -Dgallium-drivers= \
   -Dvulkan-drivers=panfrost \
   -Dpanfrost-kmds=kbase \
