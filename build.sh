@@ -90,6 +90,44 @@ void __android_pthread_stub(void) {}
 EOF
 cp -f "$SYSROOT/lib/libpthread.a" "$SYSROOT/lib/libpthread.so" "$SYSROOT/lib/aarch64-linux-android/"
 
+# Android Bionic lacks glibc's <values.h>; provide compatibility header for libxshmfence
+cat <<'EOF' > "$SYSROOT/include/values.h"
+#ifndef _ANDROID_VALUES_H_COMPAT
+#define _ANDROID_VALUES_H_COMPAT
+
+#include <limits.h>
+
+#ifndef BITSPERBYTE
+#define BITSPERBYTE CHAR_BIT
+#endif
+#ifndef CHARBITS
+#define CHARBITS (sizeof(char) * CHAR_BIT)
+#endif
+#ifndef SHORTBITS
+#define SHORTBITS (sizeof(short) * CHAR_BIT)
+#endif
+#ifndef INTBITS
+#define INTBITS (sizeof(int) * CHAR_BIT)
+#endif
+#ifndef LONGBITS
+#define LONGBITS (sizeof(long) * CHAR_BIT)
+#endif
+#ifndef MAXINT
+#define MAXINT INT_MAX
+#endif
+#ifndef MININT
+#define MININT INT_MIN
+#endif
+#ifndef MAXLONG
+#define MAXLONG LONG_MAX
+#endif
+#ifndef MINLONG
+#define MINLONG LONG_MIN
+#endif
+
+#endif
+EOF
+
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
 
 cat <<EOF > "$PKG_WRAPPER"
