@@ -347,6 +347,60 @@ static inline int native_handle_delete(native_handle_t* h) {
 #endif
 EOF
 
+# Android NDK lacks libsync's sync_wait(); provide poll-based compatibility in <sync.h>
+cat <<'EOF' > "$SYSROOT/include/sync.h"
+#ifndef _ANDROID_SYNC_WAIT_COMPAT_H
+#define _ANDROID_SYNC_WAIT_COMPAT_H
+
+#include <errno.h>
+#include <poll.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+static inline int sync_wait(int fd, int timeout_ms) {
+    struct pollfd pfd;
+    int ret;
+
+    if (fd < 0) {
+        errno = EBADF;
+        return -1;
+    }
+
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+
+    do {
+        ret = poll(&pfd, 1, timeout_ms);
+    } while (ret < 0 && errno == EINTR);
+
+    if (ret == 0) {
+        errno = ETIME;
+        return -1;
+    }
+    if (ret < 0) {
+        return -1;
+    }
+    if (pfd.revents & POLLNVAL) {
+        errno = EBADF;
+        return -1;
+    }
+    if (pfd.revents & POLLERR) {
+        errno = EIO;
+        return -1;
+    }
+    return 0;
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+EOF
+
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
 
 cat <<EOF > "$PKG_WRAPPER"
