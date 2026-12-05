@@ -14,12 +14,12 @@ TARGET="aarch64-linux-android${API}"
 CROSS_FILE="/tmp/android-aarch64.ini"
 PKG_WRAPPER="/tmp/aarch64-linux-android-pkg-config"
 
-export CC="$TOOLCHAIN/bin/${TARGET}-clang"
-export CXX="$TOOLCHAIN/bin/${TARGET}-clang++"
-export AR="$TOOLCHAIN/bin/llvm-ar"
-export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
-export STRIP="$TOOLCHAIN/bin/llvm-strip"
-export LD="$TOOLCHAIN/bin/ld.lld"
+ANDROID_CC="$TOOLCHAIN/bin/${TARGET}-clang"
+ANDROID_CXX="$TOOLCHAIN/bin/${TARGET}-clang++"
+ANDROID_AR="$TOOLCHAIN/bin/llvm-ar"
+ANDROID_RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+ANDROID_STRIP="$TOOLCHAIN/bin/llvm-strip"
+ANDROID_LD="$TOOLCHAIN/bin/ld.lld"
 
 echo "==> Installing system & Python dependencies..."
 if command -v apt-get >/dev/null 2>&1; then
@@ -78,55 +78,48 @@ export PATH="$(dirname "$SDKMANAGER_BIN"):$PATH"
 yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
 "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --install "ndk;29.0.14206865"
 
-[ -x "$CC" ] || { echo "ERROR: Missing compiler $CC"; exit 1; }
-[ -x "$CXX" ] || { echo "ERROR: Missing compiler $CXX"; exit 1; }
+[ -x "$ANDROID_CC" ] || { echo "ERROR: Missing compiler $ANDROID_CC"; exit 1; }
+[ -x "$ANDROID_CXX" ] || { echo "ERROR: Missing compiler $ANDROID_CXX"; exit 1; }
+
+SRC_DIR="."
+if [ -d "mesa/src" ]; then
+  SRC_DIR="mesa"
+fi
+
+echo "==> Building native host tools (mesa_clc, vtn_bindgen2, panfrost_compile)..."
+rm -rf /tmp/build-host
+env -i \
+  PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  CC="/usr/bin/gcc" \
+  CXX="/usr/bin/g++" \
+  AR="/usr/bin/ar" \
+  LD="/usr/bin/ld" \
+  PKG_CONFIG="/usr/bin/pkg-config" \
+  meson setup /tmp/build-host "$SRC_DIR" \
+    -Dbuildtype=release \
+    -Dplatforms=[] \
+    -Dgallium-drivers=[] \
+    -Dvulkan-drivers=[] \
+    -Dtools=panfrost \
+    -Dprecomp-compiler=enabled \
+    -Dinstall-precomp-compiler=true \
+    -Dllvm=enabled \
+    -Dmesa-clc=enabled \
+    -Dinstall-mesa-clc=true
+
+env -i \
+  PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  ninja -C /tmp/build-host \
+    src/compiler/clc/mesa_clc \
+    src/compiler/spirv/vtn_bindgen2 \
+    src/panfrost/clc/panfrost_compile
+
+export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$PATH"
+command -v mesa_clc >/dev/null || { echo "ERROR: mesa_clc missing"; exit 1; }
+command -v vtn_bindgen2 >/dev/null || { echo "ERROR: vtn_bindgen2 missing"; exit 1; }
+command -v panfrost_compile >/dev/null || { echo "ERROR: panfrost_compile missing"; exit 1; }
 
 mkdir -p "$SYSROOT/lib/aarch64-linux-android" "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include"
-
-# Bionic includes pthread in libc; provide stub libpthread so -lpthread succeeds in autotools builds
-"$AR" rcs "$SYSROOT/lib/libpthread.a"
-"$CC" -shared -Wl,-soname,libpthread.so -x c - -o "$SYSROOT/lib/libpthread.so" <<'EOF'
-void __android_pthread_stub(void) {}
-EOF
-cp -f "$SYSROOT/lib/libpthread.a" "$SYSROOT/lib/libpthread.so" "$SYSROOT/lib/aarch64-linux-android/"
-
-# Android Bionic lacks glibc's <values.h>; provide compatibility header for libxshmfence
-cat <<'EOF' > "$SYSROOT/include/values.h"
-#ifndef _ANDROID_VALUES_H_COMPAT
-#define _ANDROID_VALUES_H_COMPAT
-
-#include <limits.h>
-
-#ifndef BITSPERBYTE
-#define BITSPERBYTE CHAR_BIT
-#endif
-#ifndef CHARBITS
-#define CHARBITS (sizeof(char) * CHAR_BIT)
-#endif
-#ifndef SHORTBITS
-#define SHORTBITS (sizeof(short) * CHAR_BIT)
-#endif
-#ifndef INTBITS
-#define INTBITS (sizeof(int) * CHAR_BIT)
-#endif
-#ifndef LONGBITS
-#define LONGBITS (sizeof(long) * CHAR_BIT)
-#endif
-#ifndef MAXINT
-#define MAXINT INT_MAX
-#endif
-#ifndef MININT
-#define MININT INT_MIN
-#endif
-#ifndef MAXLONG
-#define MAXLONG LONG_MAX
-#endif
-#ifndef MINLONG
-#define MINLONG LONG_MIN
-#endif
-
-#endif
-EOF
 
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
 
@@ -141,10 +134,10 @@ chmod +x "$PKG_WRAPPER"
 
 cat <<EOF > "$CROSS_FILE"
 [binaries]
-c = '$CC'
-cpp = '$CXX'
-ar = '$AR'
-strip = '$STRIP'
+c = '$ANDROID_CC'
+cpp = '$ANDROID_CXX'
+ar = '$ANDROID_AR'
+strip = '$ANDROID_STRIP'
 pkg-config = '$PKG_WRAPPER'
 
 [built-in options]
@@ -160,6 +153,12 @@ cpu = 'armv8-a'
 endian = 'little'
 EOF
 
+export CC="$ANDROID_CC"
+export CXX="$ANDROID_CXX"
+export AR="$ANDROID_AR"
+export RANLIB="$ANDROID_RANLIB"
+export STRIP="$ANDROID_STRIP"
+export LD="$ANDROID_LD"
 export PKG_CONFIG="$PKG_WRAPPER"
 export PKG_CONFIG_LIBDIR="$TARGET_PC_DIRS"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
@@ -253,35 +252,6 @@ build_autotools_dep "libXrender" "https://gitlab.freedesktop.org/xorg/lib/libxre
 build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" "xrandr" --disable-specs
 build_autotools_dep "xcb-util-keysyms" "https://github.com/gitlab-freedesktop-mirrors/libxcb-keysyms.git" "xcb-keysyms"
 build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
-
-SRC_DIR="."
-if [ -d "mesa/src" ]; then
-  SRC_DIR="mesa"
-fi
-
-echo "==> Building host tools (mesa_clc, vtn_bindgen2, panfrost_compile)..."
-rm -rf /tmp/build-host
-meson setup /tmp/build-host "$SRC_DIR" \
-  -Dbuildtype=release \
-  -Dplatforms=[] \
-  -Dgallium-drivers=[] \
-  -Dvulkan-drivers=[] \
-  -Dtools=panfrost \
-  -Dprecomp-compiler=enabled \
-  -Dinstall-precomp-compiler=true \
-  -Dllvm=enabled \
-  -Dmesa-clc=enabled \
-  -Dinstall-mesa-clc=true
-
-ninja -C /tmp/build-host \
-  src/compiler/clc/mesa_clc \
-  src/compiler/spirv/vtn_bindgen2 \
-  src/panfrost/clc/panfrost_compile
-
-export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$PATH"
-command -v mesa_clc >/dev/null || { echo "ERROR: mesa_clc missing"; exit 1; }
-command -v vtn_bindgen2 >/dev/null || { echo "ERROR: vtn_bindgen2 missing"; exit 1; }
-command -v panfrost_compile >/dev/null || { echo "ERROR: panfrost_compile missing"; exit 1; }
 
 echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64 with platforms=$PLATFORMS..."
 rm -rf build-android
