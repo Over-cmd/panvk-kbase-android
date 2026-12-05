@@ -27,6 +27,10 @@ if command -v apt-get >/dev/null 2>&1; then
   sudo apt-get install -y \
     build-essential \
     ninja-build \
+    meson \
+    python3-mako \
+    python3-yaml \
+    python3-packaging \
     python3-pip \
     python3-setuptools \
     python3-wheel \
@@ -55,8 +59,14 @@ if command -v apt-get >/dev/null 2>&1; then
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
-  pip3 install --break-system-packages meson mako pyyaml packaging
+  pip3 install --break-system-packages meson mako pyyaml packaging || true
 fi
+
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+MESON_BIN="$(command -v meson || find / -name "meson" -type f -executable 2>/dev/null | head -n 1 || true)"
+[ -n "$MESON_BIN" ] && [ -x "$MESON_BIN" ] || { echo "ERROR: meson executable not found"; exit 1; }
+MESON_DIR="$(dirname "$MESON_BIN")"
+HOST_PATH="$MESON_DIR:$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 echo "==> Ensuring Android sdkmanager & NDK..."
 mkdir -p "$SDK_ROOT"
@@ -89,13 +99,13 @@ fi
 echo "==> Building native host tools (mesa_clc, vtn_bindgen2, panfrost_compile)..."
 rm -rf /tmp/build-host
 env -i \
-  PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  PATH="$HOST_PATH" \
   CC="/usr/bin/gcc" \
   CXX="/usr/bin/g++" \
   AR="/usr/bin/ar" \
   LD="/usr/bin/ld" \
   PKG_CONFIG="/usr/bin/pkg-config" \
-  meson setup /tmp/build-host "$SRC_DIR" \
+  "$MESON_BIN" setup /tmp/build-host "$SRC_DIR" \
     -Dbuildtype=release \
     -Dplatforms=[] \
     -Dgallium-drivers=[] \
@@ -108,13 +118,13 @@ env -i \
     -Dinstall-mesa-clc=true
 
 env -i \
-  PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  PATH="$HOST_PATH" \
   ninja -C /tmp/build-host \
     src/compiler/clc/mesa_clc \
     src/compiler/spirv/vtn_bindgen2 \
     src/panfrost/clc/panfrost_compile
 
-export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$PATH"
+export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$HOST_PATH"
 command -v mesa_clc >/dev/null || { echo "ERROR: mesa_clc missing"; exit 1; }
 command -v vtn_bindgen2 >/dev/null || { echo "ERROR: vtn_bindgen2 missing"; exit 1; }
 command -v panfrost_compile >/dev/null || { echo "ERROR: panfrost_compile missing"; exit 1; }
@@ -172,7 +182,7 @@ export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib"
 echo "==> Building & verifying libdrm for Android arm64..."
 rm -rf /tmp/libdrm-src /tmp/build-libdrm
 git clone --depth 1 https://gitlab.freedesktop.org/mesa/drm.git /tmp/libdrm-src
-meson setup /tmp/build-libdrm /tmp/libdrm-src \
+"$MESON_BIN" setup /tmp/build-libdrm /tmp/libdrm-src \
   --cross-file "$CROSS_FILE" \
   --prefix="$SYSROOT" \
   -Dbuildtype=release \
@@ -255,7 +265,7 @@ build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libx
 
 echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64 with platforms=$PLATFORMS..."
 rm -rf build-android
-meson setup build-android "$SRC_DIR" \
+"$MESON_BIN" setup build-android "$SRC_DIR" \
   --cross-file "$CROSS_FILE" \
   -Dbuildtype=release \
   -Dplatforms="$PLATFORMS" \
