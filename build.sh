@@ -197,10 +197,12 @@ build_autotools_dep() {
   local src_dir="$XORG_DEPS_DIR/$name"
 
   echo "==> Building $name ($pc_check) into $SYSROOT..."
-  if [ ! -d "$src_dir" ]; then
-    git clone --depth 1 "$url" "$src_dir"
+  if [ ! -d "$src_dir/.git" ]; then
+    rm -rf "$src_dir"
+    git clone --depth 1 --recurse-submodules --shallow-submodules "$url" "$src_dir"
   fi
   pushd "$src_dir" >/dev/null
+  git submodule update --init --recursive --depth 1 2>/dev/null || git submodule update --init --recursive 2>/dev/null || true
   git clean -fdx >/dev/null 2>&1 || true
   mkdir -p m4
   if [ -x "./autogen.sh" ]; then
@@ -247,7 +249,7 @@ build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.g
 build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" "xfixes" --disable-specs
 build_autotools_dep "libXrender" "https://gitlab.freedesktop.org/xorg/lib/libxrender.git" "xrender"
 build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" "xrandr" --disable-specs
-build_autotools_dep "xcb-util-keysyms" "https://gitlab.freedesktop.org/xorg/lib/xcb-keysyms.git" "xcb-keysyms"
+build_autotools_dep "xcb-util-keysyms" "https://github.com/gitlab-freedesktop-mirrors/libxcb-keysyms.git" "xcb-keysyms"
 build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
 
 SRC_DIR="."
