@@ -480,8 +480,8 @@ strip = '$STRIP'
 pkg-config = '$PKG_WRAPPER'
 
 [built-in options]
-c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h']
-cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h']
+c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
+cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
 c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-llog']
 cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-llog']
 
