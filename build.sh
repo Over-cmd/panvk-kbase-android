@@ -44,6 +44,9 @@ if command -v apt-get >/dev/null 2>&1; then
     cmake \
     unzip \
     curl \
+    zlib1g-dev \
+    libzstd-dev \
+    libexpat1-dev \
     libelf-dev \
     llvm \
     llvm-dev \
@@ -56,6 +59,8 @@ if command -v apt-get >/dev/null 2>&1; then
     x11proto-dev \
     xorg-sgml-doctools \
     python3-xcbgen
+
+  sudo apt-get install -y libllvmspirvlib-22-dev || sudo apt-get install -y libllvmspirvlib-dev
 fi
 
 if command -v pip3 >/dev/null 2>&1; then
