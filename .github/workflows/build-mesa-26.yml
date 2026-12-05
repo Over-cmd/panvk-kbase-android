@@ -32,15 +32,15 @@ jobs:
           set -euo pipefail
           sed -i 's/\r$//' ./scripts/package-release-zip.sh
           chmod +x ./scripts/package-release-zip.sh
-          ./scripts/package-release-zip.sh --flavor "kbase" --version "${PANVK_RELEASE}"
+          ./scripts/package-release-zip.sh --flavor "adrenotools" --version "${PANVK_RELEASE}"
 
       - name: Upload packaged ZIP driver
         uses: actions/upload-artifact@v4
         with:
           name: PanVK-G52-${{ env.PANVK_RELEASE }}-release
           path: |
-            PanVK-G52-${{ env.PANVK_RELEASE }}-kbase.zip
-            PanVK-G52-${{ env.PANVK_RELEASE }}-kbase-MANIFEST.txt
+            PanVK-G52-${{ env.PANVK_RELEASE }}-adrenotools.zip
+            PanVK-G52-${{ env.PANVK_RELEASE }}-adrenotools-MANIFEST.txt
             SHA256SUMS.txt
           if-no-files-found: error
 
