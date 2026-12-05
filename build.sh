@@ -155,21 +155,13 @@ build_autotools_dep() {
   local name="$1"
   local url="$2"
   local pc_check="$3"
-  local fallback_url="${4:-}"
   shift 3
-  if [ -n "$fallback_url" ]; then
-    shift 1
-  fi
   local src_dir="$XORG_DEPS_DIR/$name"
 
   echo "==> Building $name ($pc_check) into $SYSROOT..."
   if [ ! -d "$src_dir/.git" ]; then
     rm -rf "$src_dir"
-    if ! git clone --depth 1 "$url" "$src_dir"; then
-      [ -n "$fallback_url" ] || { echo "ERROR: Failed to clone $url"; exit 1; }
-      rm -rf "$src_dir"
-      git clone --depth 1 "$fallback_url" "$src_dir"
-    fi
+    git clone --depth 1 "$url" "$src_dir"
   fi
   pushd "$src_dir" >/dev/null
   git clean -fdx >/dev/null 2>&1 || true
@@ -220,7 +212,7 @@ build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.g
 build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" "xfixes" --disable-specs
 build_autotools_dep "libXrender" "https://gitlab.freedesktop.org/xorg/lib/libxrender.git" "xrender"
 build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" "xrandr" --disable-specs
-build_autotools_dep "xcb-util-keysyms" "https://gitlab.freedesktop.org/xorg/lib/xcb-util-keysyms.git" "xcb-keysyms" "https://gitlab.freedesktop.org/xorg/lib/xcb-keysyms.git"
+build_autotools_dep "xcb-util-keysyms" "https://github.com/gitlab-freedesktop-mirrors/libxcb-keysyms.git" "xcb-keysyms"
 build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
 
 SRC_DIR="."
