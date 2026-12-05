@@ -42,9 +42,12 @@ if command -v apt-get >/dev/null 2>&1; then
     llvm-dev \
     libclang-dev \
     libclang-cpp-dev \
+    autoconf \
+    automake \
+    libtool \
+    xutils-dev \
     x11proto-dev \
     xorg-sgml-doctools \
-    util-macros \
     python3-xcbgen
 fi
 
