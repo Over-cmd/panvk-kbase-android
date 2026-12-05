@@ -475,7 +475,6 @@ rm -rf build-android
   --cross-file "$CROSS_FILE" \
   -Dbuildtype=release \
   -Dplatforms="$PLATFORMS" \
-  -Dwsi-drm=disabled \
   -Dgallium-drivers= \
   -Dvulkan-drivers=panfrost \
   -Dpanfrost-kmds=kbase \
