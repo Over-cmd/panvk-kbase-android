@@ -252,27 +252,6 @@ exec pkg-config "\$@"
 EOF
 chmod +x "$PKG_WRAPPER"
 
-cat <<EOF > "$CROSS_FILE"
-[binaries]
-c = '$ANDROID_CC'
-cpp = '$ANDROID_CXX'
-ar = '$ANDROID_AR'
-strip = '$STRIP'
-pkg-config = '$PKG_WRAPPER'
-
-[built-in options]
-c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
-cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
-c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
-cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
-
-[host_machine]
-system = 'android'
-cpu_family = 'aarch64'
-cpu = 'armv8-a'
-endian = 'little'
-EOF
-
 export CC="$ANDROID_CC"
 export CXX="$ANDROID_CXX"
 export AR="$ANDROID_AR"
@@ -288,6 +267,27 @@ export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib"
+
+cat <<EOF > "$CROSS_FILE"
+[binaries]
+c = '$CC'
+cpp = '$CXX'
+ar = '$AR'
+strip = '$STRIP'
+pkg-config = '$PKG_WRAPPER'
+
+[built-in options]
+c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
+cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
+c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
+cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8-a'
+endian = 'little'
+EOF
 
 echo "==> Building libdrm for Android arm64..."
 rm -rf /tmp/libdrm-src /tmp/build-libdrm
