@@ -161,9 +161,10 @@ build_autotools_dep() {
   echo "==> Building $name ($pc_check) into $SYSROOT..."
   if [ ! -d "$src_dir/.git" ]; then
     rm -rf "$src_dir"
-    git clone --depth 1 "$url" "$src_dir"
+    git clone --depth 1 --recurse-submodules --shallow-submodules "$url" "$src_dir"
   fi
   pushd "$src_dir" >/dev/null
+  git submodule update --init --recursive --depth 1 2>/dev/null || git submodule update --init --recursive 2>/dev/null || true
   git clean -fdx >/dev/null 2>&1 || true
   mkdir -p m4
   if [ -x "./autogen.sh" ]; then
