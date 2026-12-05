@@ -457,9 +457,9 @@ export PKG_CONFIG_LIBDIR="$TARGET_PC_DIRS"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
 export ACLOCAL_PATH="$SYSROOT/share/aclocal:/usr/share/aclocal"
 export ACLOCAL="aclocal -I $SYSROOT/share/aclocal -I /usr/share/aclocal"
-export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h"
-export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h"
-export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h"
+export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
+export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
+export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
 export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib -llog"
 
 cat <<EOF > "$CROSS_FILE"
@@ -527,6 +527,7 @@ build_autotools_dep() {
     --prefix="$SYSROOT" \
     --enable-shared \
     --disable-static \
+    ac_cv_c_undeclared_builtin_options='none needed' \
     "$@"
   make -j"$(nproc)"
   make install
