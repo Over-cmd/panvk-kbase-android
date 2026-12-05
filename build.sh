@@ -7,7 +7,7 @@ NDK="${NDK:-/usr/local/lib/android/sdk/ndk/29.0.14206865}"
 API="${API:-29}"
 SYSROOT="${SYSROOT:-/tmp/android-sysroot}"
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-PLATFORMS="${PLATFORMS:-x11}"
+PLATFORMS="${PLATFORMS:-android}"
 XORG_DEPS_DIR="${XORG_DEPS_DIR:-/tmp/xorg-aarch64-src}"
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 TARGET="aarch64-linux-android${API}"
@@ -20,6 +20,13 @@ ANDROID_AR="$TOOLCHAIN/bin/llvm-ar"
 ANDROID_RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
 ANDROID_STRIP="$TOOLCHAIN/bin/llvm-strip"
 ANDROID_LD="$TOOLCHAIN/bin/ld.lld"
+
+has_platform() {
+  case ",$PLATFORMS," in
+    *",$1,"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 echo "==> Installing system & Python dependencies..."
 if command -v apt-get >/dev/null 2>&1; then
@@ -53,6 +60,11 @@ if command -v apt-get >/dev/null 2>&1; then
     fi
   done
 
+  X11_HOST_PKGS=""
+  if has_platform "x11"; then
+    X11_HOST_PKGS="xutils-dev x11proto-dev xorg-sgml-doctools python3-xcbgen"
+  fi
+
   echo "Detected optional host LLVM/SPIR-V packages:${HOST_EXTRA_PKGS:- none}"
   echo "Detected SPIRV-Tools dev package: ${SPIRVTOOLS_DEV_PKG:-none}"
 
@@ -81,10 +93,7 @@ if command -v apt-get >/dev/null 2>&1; then
     autoconf \
     automake \
     libtool \
-    xutils-dev \
-    x11proto-dev \
-    xorg-sgml-doctools \
-    python3-xcbgen \
+    ${X11_HOST_PKGS} \
     ${HOST_EXTRA_PKGS} \
     ${SPIRVTOOLS_DEV_PKG:+$SPIRVTOOLS_DEV_PKG}
 fi
@@ -541,22 +550,24 @@ build_autotools_dep() {
   fi
 }
 
-echo "==> Building X11 & XCB dependencies for Android arm64 into $SYSROOT..."
-mkdir -p "$XORG_DEPS_DIR"
-build_autotools_dep "util-macros" "https://gitlab.freedesktop.org/xorg/util/macros.git" "xorg-macros"
-build_autotools_dep "xorgproto" "https://gitlab.freedesktop.org/xorg/proto/xorgproto.git" "xproto"
-build_autotools_dep "xcb-proto" "https://gitlab.freedesktop.org/xorg/proto/xcbproto.git" "xcb-proto"
-build_autotools_dep "libxtrans" "https://gitlab.freedesktop.org/xorg/lib/libxtrans.git" "xtrans"
-build_autotools_dep "libXau" "https://gitlab.freedesktop.org/xorg/lib/libxau.git" "xau"
-build_autotools_dep "libXdmcp" "https://gitlab.freedesktop.org/xorg/lib/libxdmcp.git" "xdmcp"
-build_autotools_dep "libxcb" "https://gitlab.freedesktop.org/xorg/lib/libxcb.git" "xcb xcb-dri3 xcb-present xcb-randr xcb-xfixes xcb-sync xcb-shm" --enable-xkb --disable-xevie --disable-xprint
-build_autotools_dep "libX11" "https://gitlab.freedesktop.org/xorg/lib/libx11.git" "x11 x11-xcb" --enable-malloc0returnsnull=yes --disable-specs
-build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.git" "xext" --disable-specs
-build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" "xfixes" --disable-specs
-build_autotools_dep "libXrender" "https://gitlab.freedesktop.org/xorg/lib/libxrender.git" "xrender"
-build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" "xrandr" --disable-specs
-build_autotools_dep "xcb-util-keysyms" "https://github.com/gitlab-freedesktop-mirrors/libxcb-keysyms.git" "xcb-keysyms"
-build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
+if has_platform "x11"; then
+  echo "==> Building X11 & XCB dependencies for Android arm64 into $SYSROOT..."
+  mkdir -p "$XORG_DEPS_DIR"
+  build_autotools_dep "util-macros" "https://gitlab.freedesktop.org/xorg/util/macros.git" "xorg-macros"
+  build_autotools_dep "xorgproto" "https://gitlab.freedesktop.org/xorg/proto/xorgproto.git" "xproto"
+  build_autotools_dep "xcb-proto" "https://gitlab.freedesktop.org/xorg/proto/xcbproto.git" "xcb-proto"
+  build_autotools_dep "libxtrans" "https://gitlab.freedesktop.org/xorg/lib/libxtrans.git" "xtrans"
+  build_autotools_dep "libXau" "https://gitlab.freedesktop.org/xorg/lib/libxau.git" "xau"
+  build_autotools_dep "libXdmcp" "https://gitlab.freedesktop.org/xorg/lib/libxdmcp.git" "xdmcp"
+  build_autotools_dep "libxcb" "https://gitlab.freedesktop.org/xorg/lib/libxcb.git" "xcb xcb-dri3 xcb-present xcb-randr xcb-xfixes xcb-sync xcb-shm" --enable-xkb --disable-xevie --disable-xprint
+  build_autotools_dep "libX11" "https://gitlab.freedesktop.org/xorg/lib/libx11.git" "x11 x11-xcb" --enable-malloc0returnsnull=yes --disable-specs
+  build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.git" "xext" --disable-specs
+  build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" "xfixes" --disable-specs
+  build_autotools_dep "libXrender" "https://gitlab.freedesktop.org/xorg/lib/libxrender.git" "xrender"
+  build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" "xrandr" --disable-specs
+  build_autotools_dep "xcb-util-keysyms" "https://github.com/gitlab-freedesktop-mirrors/libxcb-keysyms.git" "xcb-keysyms"
+  build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git" "xshmfence"
+fi
 
 echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64 with platforms=$PLATFORMS..."
 rm -rf build-android
@@ -564,6 +575,10 @@ rm -rf build-android
   --cross-file "$CROSS_FILE" \
   -Dbuildtype=release \
   -Dplatforms="$PLATFORMS" \
+  -Dandroid-stub=true \
+  -Dandroid-strict=false \
+  -Dandroid-libbacktrace=disabled \
+  -Dplatform-sdk-version="$API" \
   -Dgallium-drivers= \
   -Dvulkan-drivers=panfrost \
   -Dpanfrost-kmds=kbase \
@@ -575,7 +590,13 @@ rm -rf build-android
   -Dzstd=disabled \
   -Dglx=disabled \
   -Degl=disabled \
-  -Dgbm=disabled
+  -Dgbm=disabled \
+  -Dopengl=false \
+  -Dgles1=disabled \
+  -Dgles2=disabled \
+  -Dglvnd=disabled \
+  -Dvalgrind=disabled \
+  -Dshared-glapi=disabled
 
 ninja -C build-android
 
