@@ -29,6 +29,7 @@ if command -v apt-get >/dev/null 2>&1; then
     python3-setuptools \
     python3-wheel \
     pkg-config \
+    gettext \
     glslang-tools \
     spirv-tools \
     flex \
@@ -78,7 +79,14 @@ yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
 [ -x "$CC" ] || { echo "ERROR: Missing compiler $CC"; exit 1; }
 [ -x "$CXX" ] || { echo "ERROR: Missing compiler $CXX"; exit 1; }
 
-mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include"
+mkdir -p "$SYSROOT/lib/aarch64-linux-android" "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include"
+
+# Bionic includes pthread in libc; provide stub libpthread so -lpthread succeeds in autotools builds
+"$AR" rcs "$SYSROOT/lib/libpthread.a"
+"$CC" -shared -Wl,-soname,libpthread.so -x c - -o "$SYSROOT/lib/libpthread.so" <<'EOF'
+void __android_pthread_stub(void) {}
+EOF
+cp -f "$SYSROOT/lib/libpthread.a" "$SYSROOT/lib/libpthread.so" "$SYSROOT/lib/aarch64-linux-android/"
 
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
 
@@ -172,10 +180,12 @@ build_autotools_dep() {
 
   sync_pc_files
   if [ -n "$pc_check" ]; then
-    "$PKG_WRAPPER" --exists "$pc_check" || {
-      echo "ERROR: Package '$pc_check' not found in pkg-config after installing $name"
-      exit 1
-    }
+    for pkg in $pc_check; do
+      "$PKG_WRAPPER" --exists "$pkg" || {
+        echo "ERROR: Package '$pkg' not found in pkg-config after installing $name"
+        exit 1
+      }
+    done
   fi
 }
 
