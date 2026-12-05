@@ -154,6 +154,7 @@ build_autotools_dep() {
   fi
   pushd "$src_dir" >/dev/null
   git clean -fdx >/dev/null 2>&1 || true
+  mkdir -p m4
   if [ -x "./autogen.sh" ]; then
     NOCONFIGURE=1 ./autogen.sh
   elif [ -f "./configure.ac" ]; then
