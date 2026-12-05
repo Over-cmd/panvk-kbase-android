@@ -38,6 +38,8 @@ if command -v apt-get >/dev/null 2>&1; then
     gettext \
     glslang-tools \
     spirv-tools \
+    libspirv-tools-dev \
+    spirv-headers-dev \
     flex \
     bison \
     git \
