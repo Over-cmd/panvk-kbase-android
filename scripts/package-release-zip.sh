@@ -1,12 +1,12 @@
 #!/bin/sh
 set -eu
 
-# package-release-zip.sh — Package PanVK Mali-G52 driver for AdrenoTools / Winlator
-# Usage: ./scripts/package-release-zip.sh [--flavor <flavor>] [--so <path>] [--version <ver>] [--out-dir <dir>]
+# package-release-zip.sh — Package PanVK Mali-G52 driver for AdrenoTools / Winlator or X11
+# Usage: ./scripts/package-release-zip.sh [--flavor adrenotools|x11] [--so <path>] [--version <ver>] [--out-dir <dir>]
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SYSROOT="${SYSROOT:-/tmp/android-sysroot}"
-FLAVOR="kbase"
+FLAVOR="adrenotools"
 SO_PATH=""
 VERSION="mesa-26.3.0-kbase"
 OUT_DIR="$ROOT"
@@ -36,6 +36,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$FLAVOR" != "adrenotools" ] && [ "$FLAVOR" != "x11" ]; then
+  echo "Error: --flavor must be 'adrenotools' or 'x11'" >&2
+  exit 1
+fi
+
 if [ -z "$SO_PATH" ]; then
   for candidate in \
     "$ROOT/dist/libvulkan_panfrost.so" \
@@ -64,28 +69,6 @@ echo "==> Packaging PanVK Mali-G52 [$FLAVOR] version $VERSION"
 echo "==> Driver source: $SO_PATH"
 
 cp "$SO_PATH" "$STAGE/libvulkan_panfrost.so"
-
-if [ -d "$SYSROOT/lib" ]; then
-  for pattern in \
-    "libdrm.so*" \
-    "libxcb*.so*" \
-    "libX11*.so*" \
-    "libXau.so*" \
-    "libXdmcp.so*" \
-    "libXext.so*" \
-    "libXfixes.so*" \
-    "libXrender.so*" \
-    "libXrandr.so*" \
-    "libxshmfence.so*"
-  do
-    for f in "$SYSROOT/lib"/$pattern; do
-      if [ -e "$f" ]; then
-        cp -P "$f" "$STAGE/"
-      fi
-    done
-  done
-fi
-
 SHA256=$(sha256sum "$STAGE/libvulkan_panfrost.so" | awk '{print $1}')
 echo "==> Driver SHA256: $SHA256"
 
@@ -96,10 +79,17 @@ flavor = "$FLAVOR"
 sha = "$SHA256"
 ver = "$VERSION"
 
+if flavor == "adrenotools":
+    name = f"PanVK G52 ({flavor})"
+    desc = f"Mesa PanVK Vulkan driver for Mali-G52 ({flavor}) built for Android arm64."
+else:
+    name = f"PanVK G52 ({flavor})"
+    desc = f"Mesa PanVK Vulkan driver for Mali-G52 ({flavor}) built for Android arm64."
+
 meta = {
     "schemaVersion": 1,
-    "name": f"PanVK G52 ({flavor})",
-    "description": f"Mesa PanVK Vulkan driver for Mali-G52 ({flavor}) built for Android arm64.",
+    "name": name,
+    "description": desc,
     "author": "Mesa / PanVK",
     "packageVersion": ver,
     "vendor": "Mesa",
@@ -120,7 +110,35 @@ if [ "$SO_PATH" != "$OUT_DIR/dist/libvulkan_panfrost.so" ]; then
 fi
 rm -f "$OUT_DIR/$ZIP_NAME"
 
-(cd "$STAGE" && zip -q -r "$OUT_DIR/$ZIP_NAME" .)
+if [ "$FLAVOR" = "adrenotools" ]; then
+  (cd "$STAGE" && zip -q -r "$OUT_DIR/$ZIP_NAME" libvulkan_panfrost.so meta.json)
+else
+  mkdir -p "$STAGE/shims"
+  if [ -d "$ROOT/shims" ]; then
+    for f in "$ROOT"/shims/*.so*; do
+      [ -e "$f" ] && cp -P "$f" "$STAGE/shims/"
+    done
+  fi
+  if [ -d "$SYSROOT/lib" ]; then
+    for pattern in \
+      "libdrm.so*" \
+      "libxcb*.so*" \
+      "libX11*.so*" \
+      "libXau.so*" \
+      "libXdmcp.so*" \
+      "libXext.so*" \
+      "libXfixes.so*" \
+      "libXrender.so*" \
+      "libXrandr.so*" \
+      "libxshmfence.so*"
+    do
+      for f in "$SYSROOT/lib"/$pattern; do
+        [ -e "$f" ] && cp -P "$f" "$STAGE/shims/"
+      done
+    done
+  fi
+  (cd "$STAGE" && zip -q -r "$OUT_DIR/$ZIP_NAME" libvulkan_panfrost.so shims meta.json)
+fi
 
 ZIP_SHA256=$(sha256sum "$OUT_DIR/$ZIP_NAME" | awk '{print $1}')
 
