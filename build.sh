@@ -203,6 +203,13 @@ export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv
 
 mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include"
 
+# Android Bionic includes pthread in libc; provide libpthread so -lpthread succeeds in autotools builds
+"$ANDROID_AR" rcs "$SYSROOT/lib/libpthread.a"
+"$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -shared -Wl,-soname,libpthread.so -x c - -o "$SYSROOT/lib/libpthread.so" <<'EOF'
+void __android_pthread_noop(void) {}
+EOF
+cp -f "$SYSROOT/lib/libpthread.a" "$SYSROOT/lib/libpthread.so" "$SYSROOT/lib/aarch64-linux-android/"
+
 # Android Bionic lacks glibc's <values.h>; provide compatibility header for libxshmfence
 cat <<'EOF' > "$SYSROOT/include/values.h"
 #ifndef _ANDROID_VALUES_H_COMPAT
