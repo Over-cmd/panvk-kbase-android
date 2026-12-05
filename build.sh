@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+NDK="${NDK:-/usr/local/lib/android/sdk/ndk/29.0.14206865}"
+API="${API:-29}"
+SYSROOT="${SYSROOT:-/tmp/android-sysroot}"
+SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+PLATFORMS="${PLATFORMS:-android,x11}"
+XORG_DEPS_DIR="${XORG_DEPS_DIR:-/tmp/xorg-aarch64-src}"
+TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+TARGET="aarch64-linux-android${API}"
+CROSS_FILE="/tmp/android-aarch64.ini"
+PKG_WRAPPER="/tmp/aarch64-linux-android-pkg-config"
+
+export CC="$TOOLCHAIN/bin/${TARGET}-clang"
+export CXX="$TOOLCHAIN/bin/${TARGET}-clang++"
+export AR="$TOOLCHAIN/bin/llvm-ar"
+export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+export STRIP="$TOOLCHAIN/bin/llvm-strip"
+export LD="$TOOLCHAIN/bin/ld.lld"
+
+echo "==> Installing system & Python dependencies..."
+if command -v apt-get >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo apt-get install -y \
+    build-essential \
+    ninja-build \
+    python3-pip \
+    python3-setuptools \
+    python3-wheel \
+    pkg-config \
+    glslang-tools \
+    spirv-tools \
+    flex \
+    bison \
+    git \
+    cmake \
+    unzip \
+    curl \
+    libelf-dev \
+    llvm \
+    llvm-dev \
+    libclang-dev \
+    libclang-cpp-dev \
+    x11proto-dev \
+    xorg-sgml-doctools \
+    util-macros \
+    python3-xcbgen
+fi
+
+if command -v pip3 >/dev/null 2>&1; then
+  pip3 install --break-system-packages meson mako pyyaml packaging
+fi
+
+echo "==> Ensuring Android sdkmanager & NDK..."
+mkdir -p "$SDK_ROOT"
+export ANDROID_SDK_ROOT="$SDK_ROOT"
+export ANDROID_HOME="$SDK_ROOT"
+
+SDKMANAGER_BIN="$(find "$SDK_ROOT" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)"
+if [ -z "$SDKMANAGER_BIN" ]; then
+  CMDLINE_ZIP="/tmp/commandlinetools-linux.zip"
+  curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$CMDLINE_ZIP"
+  mkdir -p "$SDK_ROOT/cmdline-tools/latest"
+  unzip -q "$CMDLINE_ZIP" -d "$SDK_ROOT/cmdline-tools/tmp"
+  mv "$SDK_ROOT/cmdline-tools/tmp/cmdline-tools/"* "$SDK_ROOT/cmdline-tools/latest/"
+  rm -rf "$SDK_ROOT/cmdline-tools/tmp" "$CMDLINE_ZIP"
+  SDKMANAGER_BIN="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+fi
+
+export PATH="$(dirname "$SDKMANAGER_BIN"):$PATH"
+yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+"$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --install "ndk;29.0.14206865"
+
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/include"
+
+TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
+
+cat <<EOF > "$PKG_WRAPPER"
+#!/usr/bin/env bash
+export PKG_CONFIG_DIR=""
+export PKG_CONFIG_LIBDIR="$TARGET_PC_DIRS"
+export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+exec pkg-config "\$@"
+EOF
+chmod +x "$PKG_WRAPPER"
+
+cat <<EOF > "$CROSS_FILE"
+[binaries]
+c = '$CC'
+cpp = '$CXX'
+ar = '$AR'
+strip = '$STRIP'
+pkg-config = '$PKG_WRAPPER'
+
+[built-in options]
+c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
+cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
+c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
+cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib']
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8-a'
+endian = 'little'
+EOF
+
+export PKG_CONFIG="$PKG_WRAPPER"
+export PKG_CONFIG_LIBDIR="$TARGET_PC_DIRS"
+export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
+export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
+export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
+export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib"
+
+echo "==> Building libdrm for Android arm64..."
+rm -rf /tmp/libdrm-src /tmp/build-libdrm
+git clone --depth 1 https://gitlab.freedesktop.org/mesa/drm.git /tmp/libdrm-src
+meson setup /tmp/build-libdrm /tmp/libdrm-src \
+  --cross-file "$CROSS_FILE" \
+  --prefix="$SYSROOT" \
+  -Dbuildtype=release \
+  -Dudev=false \
+  -Dvalgrind=disabled \
+  -Dtests=false
+ninja -C /tmp/build-libdrm install
+
+echo "==> Building X11 & XCB dependencies for Android arm64 into $SYSROOT..."
+mkdir -p "$XORG_DEPS_DIR"
+
+build_autotools_dep() {
+  local name="$1"
+  local url="$2"
+  shift 2
+  local src_dir="$XORG_DEPS_DIR/$name"
+  if [ ! -d "$src_dir" ]; then
+    git clone --depth 1 "$url" "$src_dir"
+  fi
+  pushd "$src_dir" >/dev/null
+  git clean -fdx >/dev/null 2>&1 || true
+  if [ -x "./autogen.sh" ]; then
+    NOCONFIGURE=1 ./autogen.sh
+  elif [ -f "./configure.ac" ]; then
+    autoreconf -fiv
+  fi
+  ./configure \
+    --host=aarch64-linux-android \
+    --prefix="$SYSROOT" \
+    --enable-shared \
+    --disable-static \
+    "$@"
+  make -j"$(nproc)"
+  make install
+  popd >/dev/null
+}
+
+build_autotools_dep "xorgproto" "https://gitlab.freedesktop.org/xorg/proto/xorgproto.git"
+build_autotools_dep "libxtrans" "https://gitlab.freedesktop.org/xorg/lib/libxtrans.git"
+build_autotools_dep "xcb-proto" "https://gitlab.freedesktop.org/xorg/proto/xcbproto.git"
+build_autotools_dep "libxcb" "https://gitlab.freedesktop.org/xorg/lib/libxcb.git" --enable-xkb --disable-xevie --disable-xprint
+build_autotools_dep "libXau" "https://gitlab.freedesktop.org/xorg/lib/libxau.git"
+build_autotools_dep "libXdmcp" "https://gitlab.freedesktop.org/xorg/lib/libxdmcp.git"
+build_autotools_dep "libX11" "https://gitlab.freedesktop.org/xorg/lib/libx11.git" --enable-malloc0returnsnull=yes --disable-specs
+build_autotools_dep "libXext" "https://gitlab.freedesktop.org/xorg/lib/libxext.git" --disable-specs
+build_autotools_dep "libXfixes" "https://gitlab.freedesktop.org/xorg/lib/libxfixes.git" --disable-specs
+build_autotools_dep "libXrandr" "https://gitlab.freedesktop.org/xorg/lib/libxrandr.git" --disable-specs
+build_autotools_dep "xcb-util-keysyms" "https://gitlab.freedesktop.org/xorg/lib/xcb-keysyms.git"
+build_autotools_dep "libxshmfence" "https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git"
+
+# Asegurar que los .pc de $SYSROOT/share/pkgconfig sean visibles si existen
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
+cp -rn "$SYSROOT/lib/pkgconfig/"*.pc "$SYSROOT/lib/aarch64-linux-android/pkgconfig/" 2>/dev/null || true
+
+SRC_DIR="."
+if [ -d "mesa/src" ]; then
+  SRC_DIR="mesa"
+fi
+
+echo "==> Building host tools (mesa_clc, vtn_bindgen2, panfrost_compile)..."
+rm -rf /tmp/build-host
+meson setup /tmp/build-host "$SRC_DIR" \
+  -Dbuildtype=release \
+  -Dplatforms=[] \
+  -Dgallium-drivers=[] \
+  -Dvulkan-drivers=[] \
+  -Dtools=panfrost \
+  -Dprecomp-compiler=enabled \
+  -Dinstall-precomp-compiler=true \
+  -Dllvm=enabled \
+  -Dmesa-clc=enabled \
+  -Dinstall-mesa-clc=true
+
+ninja -C /tmp/build-host \
+  src/compiler/clc/mesa_clc \
+  src/compiler/spirv/vtn_bindgen2 \
+  src/panfrost/clc/panfrost_compile
+
+export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$PATH"
+
+echo "==> Building Mesa PanVK (Mali-G52 / kbase) for Android arm64 with platforms=$PLATFORMS..."
+rm -rf build-android
+meson setup build-android "$SRC_DIR" \
+  --cross-file "$CROSS_FILE" \
+  -Dbuildtype=release \
+  -Dplatforms="$PLATFORMS" \
+  -Dplatform-sdk-version="$API" \
+  -Dandroid-stub=true \
+  -Dgallium-drivers= \
+  -Dvulkan-drivers=panfrost \
+  -Dpanfrost-kmds=kbase \
+  -Dpanfrost-rust=false \
+  -Dvulkan-icd-dir=share/vulkan/icd.d \
+  -Dmesa-clc=system \
+  -Dprecomp-compiler=system \
+  -Dllvm=disabled \
+  -Dglx=disabled \
+  -Degl=disabled \
+  -Dgbm=disabled
+
+echo "==> Verifying HAVE_PAN_KMOD_KBASE in build.ninja..."
+grep -q "HAVE_PAN_KMOD_KBASE" build-android/build.ninja
+echo "HAVE_PAN_KMOD_KBASE confirmed in build-android/build.ninja"
+
+ninja -C build-android
+
+echo "==> Collecting artifacts into dist/..."
+mkdir -p dist
+rm -f dist/*
+find build-android -name "libvulkan_panfrost.so" -exec cp {} dist/ \;
+find build-android -name "*panfrost*icd*.json" -exec cp {} dist/ \;
+ls -lh dist/
