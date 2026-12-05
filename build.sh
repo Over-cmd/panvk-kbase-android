@@ -210,6 +210,42 @@ void __android_pthread_noop(void) {}
 EOF
 cp -f "$SYSROOT/lib/libpthread.a" "$SYSROOT/lib/libpthread.so" "$SYSROOT/lib/aarch64-linux-android/"
 
+# Android Bionic lacks pthread cancellation APIs used by wsi_common_display.c
+cat <<'EOF' > "$SYSROOT/include/pthread.h"
+#ifndef _ANDROID_PTHREAD_CANCEL_COMPAT_H
+#define _ANDROID_PTHREAD_CANCEL_COMPAT_H
+
+#include_next <pthread.h>
+
+#ifndef PTHREAD_CANCEL_ENABLE
+#define PTHREAD_CANCEL_ENABLE 0
+#endif
+#ifndef PTHREAD_CANCEL_DISABLE
+#define PTHREAD_CANCEL_DISABLE 1
+#endif
+#ifndef PTHREAD_CANCEL_DEFERRED
+#define PTHREAD_CANCEL_DEFERRED 0
+#endif
+#ifndef PTHREAD_CANCEL_ASYNCHRONOUS
+#define PTHREAD_CANCEL_ASYNCHRONOUS 1
+#endif
+
+static inline int pthread_setcanceltype(int type, int *oldtype) {
+    (void)type;
+    if (oldtype) {
+        *oldtype = PTHREAD_CANCEL_DEFERRED;
+    }
+    return 0;
+}
+
+static inline int pthread_cancel(pthread_t thread) {
+    (void)thread;
+    return 0;
+}
+
+#endif
+EOF
+
 # Android Bionic lacks glibc's <values.h>; provide compatibility header for libxshmfence
 cat <<'EOF' > "$SYSROOT/include/values.h"
 #ifndef _ANDROID_VALUES_H_COMPAT
@@ -439,6 +475,7 @@ rm -rf build-android
   --cross-file "$CROSS_FILE" \
   -Dbuildtype=release \
   -Dplatforms="$PLATFORMS" \
+  -Dwsi-drm=disabled \
   -Dgallium-drivers= \
   -Dvulkan-drivers=panfrost \
   -Dpanfrost-kmds=kbase \
