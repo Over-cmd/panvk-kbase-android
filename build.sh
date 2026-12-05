@@ -203,12 +203,18 @@ export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv
 
 mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils"
 
-# Android Bionic includes pthread in libc; provide libpthread so -lpthread succeeds in autotools builds
+# Android Bionic includes pthread and rt functions in libc; provide stubs so -lpthread and -lrt resolve
 "$ANDROID_AR" rcs "$SYSROOT/lib/libpthread.a"
 "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -shared -Wl,-soname,libpthread.so -x c - -o "$SYSROOT/lib/libpthread.so" <<'EOF'
 void __android_pthread_noop(void) {}
 EOF
 cp -f "$SYSROOT/lib/libpthread.a" "$SYSROOT/lib/libpthread.so" "$SYSROOT/lib/aarch64-linux-android/"
+
+"$ANDROID_AR" rcs "$SYSROOT/lib/librt.a"
+"$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -shared -Wl,-soname,librt.so -x c - -o "$SYSROOT/lib/librt.so" <<'EOF'
+void __android_rt_noop(void) {}
+EOF
+cp -f "$SYSROOT/lib/librt.a" "$SYSROOT/lib/librt.so" "$SYSROOT/lib/aarch64-linux-android/"
 
 # Android Bionic lacks pthread cancellation APIs used by wsi_common_display.c
 cat <<'EOF' > "$SYSROOT/include/pthread.h"
