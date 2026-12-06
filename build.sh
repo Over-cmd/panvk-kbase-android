@@ -423,97 +423,6 @@ int AHardwareBuffer_createFromHandle(
 #endif
 EOF
 
-# Android NDK lacks libsync's sync_wait() and sync_merge(); provide compatibility in <sync.h> and <libsync.h>
-cat <<'EOF' > "$SYSROOT/include/sync.h"
-#ifndef _ANDROID_SYNC_WAIT_COMPAT_H
-#define _ANDROID_SYNC_WAIT_COMPAT_H
-
-#include <errno.h>
-#include <linux/sync_file.h>
-#include <poll.h>
-#include <string.h>
-#include <sys/ioctl.h>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-static inline int sync_wait(int fd, int timeout_ms) {
-    struct pollfd pfd;
-    int ret;
-
-    if (fd < 0) {
-        errno = EBADF;
-        return -1;
-    }
-
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    pfd.revents = 0;
-
-    do {
-        ret = poll(&pfd, 1, timeout_ms);
-    } while (ret < 0 && errno == EINTR);
-
-    if (ret == 0) {
-        errno = ETIME;
-        return -1;
-    }
-    if (ret < 0) {
-        return -1;
-    }
-    if (pfd.revents & POLLNVAL) {
-        errno = EBADF;
-        return -1;
-    }
-    if (pfd.revents & POLLERR) {
-        errno = EIO;
-        return -1;
-    }
-    return 0;
-}
-
-static inline int sync_merge(const char *name, int fd1, int fd2) {
-    struct sync_merge_data data;
-    int ret;
-
-    if (fd1 < 0 || fd2 < 0) {
-        errno = EBADF;
-        return -1;
-    }
-
-    memset(&data, 0, sizeof(data));
-    data.fd2 = fd2;
-    if (name) {
-        strncpy(data.name, name, sizeof(data.name) - 1);
-    }
-
-    do {
-        ret = ioctl(fd1, SYNC_IOC_MERGE, &data);
-    } while (ret < 0 && errno == EINTR);
-
-    if (ret < 0) {
-        return -1;
-    }
-    return data.fence;
-}
-
-#ifdef __cplusplus
-}
-#endif
-
-#endif
-EOF
-
-cat <<'EOF' > "$SYSROOT/include/libsync.h"
-#ifndef _ANDROID_LIBSYNC_COMPAT_H
-#define _ANDROID_LIBSYNC_COMPAT_H
-
-#include <sync.h>
-
-#endif
-EOF
-
 # Install real prebuilt IMapper4 / HIDL / Gralloc4 / AIDL / cutils / hardware / sync headers & libs if provided
 if [ -n "$MAPPER4_PREBUILT_URL" ] && [ -z "$MAPPER4_PREBUILT_DIR" ]; then
   echo "==> Downloading IMapper4 prebuilt bundle from $MAPPER4_PREBUILT_URL..."
@@ -537,6 +446,27 @@ if [ -n "$MAPPER4_PREBUILT_DIR" ] && [ -d "$MAPPER4_PREBUILT_DIR" ]; then
     cp -rn "$MAPPER4_PREBUILT_DIR/pkgconfig/"* "$SYSROOT/lib/pkgconfig/"
   fi
 fi
+
+# Provide <libsync.h> wrapper without colliding with Mesa's android_stub sync_wait/sync_merge definitions
+cat <<'EOF' > "$SYSROOT/include/libsync.h"
+#ifndef _ANDROID_LIBSYNC_COMPAT_H
+#define _ANDROID_LIBSYNC_COMPAT_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+int sync_wait(int fd, int timeout);
+int sync_merge(const char *name, int fd1, int fd2);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+EOF
 
 # Fallback libcutils stub + .pc ONLY if libcutils.so is not already provided in $SYSROOT/lib
 if [ ! -e "$SYSROOT/lib/libcutils.so" ]; then
@@ -1194,8 +1124,71 @@ fi
 if [ ! -e "$SYSROOT/lib/libsync.so" ]; then
   "$ANDROID_AR" rcs "$SYSROOT/lib/libsync.a"
   "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libsync.so -x c - -o "$SYSROOT/lib/libsync.so" <<'EOF'
-#include <sync.h>
-void __android_sync_compat_anchor(void) {}
+#include <errno.h>
+#include <linux/sync_file.h>
+#include <poll.h>
+#include <string.h>
+#include <sys/ioctl.h>
+
+int sync_wait(int fd, int timeout_ms) {
+    struct pollfd pfd;
+    int ret;
+
+    if (fd < 0) {
+        errno = EBADF;
+        return -1;
+    }
+
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+
+    do {
+        ret = poll(&pfd, 1, timeout_ms);
+    } while (ret < 0 && errno == EINTR);
+
+    if (ret == 0) {
+        errno = ETIME;
+        return -1;
+    }
+    if (ret < 0) {
+        return -1;
+    }
+    if (pfd.revents & POLLNVAL) {
+        errno = EBADF;
+        return -1;
+    }
+    if (pfd.revents & POLLERR) {
+        errno = EIO;
+        return -1;
+    }
+    return 0;
+}
+
+int sync_merge(const char *name, int fd1, int fd2) {
+    struct sync_merge_data data;
+    int ret;
+
+    if (fd1 < 0 || fd2 < 0) {
+        errno = EBADF;
+        return -1;
+    }
+
+    memset(&data, 0, sizeof(data));
+    data.fd2 = fd2;
+    if (name) {
+        strncpy(data.name, name, sizeof(data.name) - 1);
+    }
+
+    do {
+        ret = ioctl(fd1, SYNC_IOC_MERGE, &data);
+    } while (ret < 0 && errno == EINTR);
+
+    if (ret < 0) {
+        return -1;
+    }
+    return data.fence;
+}
 EOF
   cp -f "$SYSROOT/lib/libsync.a" "$SYSROOT/lib/libsync.so" "$SYSROOT/lib/aarch64-linux-android/"
 fi
@@ -1277,9 +1270,9 @@ export PKG_CONFIG_LIBDIR="$TARGET_PC_DIRS"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
 export ACLOCAL_PATH="$SYSROOT/share/aclocal:/usr/share/aclocal"
 export ACLOCAL="aclocal -I $SYSROOT/share/aclocal -I /usr/share/aclocal"
-export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
-export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
-export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
+export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -DPANVK_GRALLOC_HIDL_MAPPER4"
+export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -DPANVK_GRALLOC_HIDL_MAPPER4"
+export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -DPANVK_GRALLOC_HIDL_MAPPER4"
 export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$NDK_LIB_DIR -L$SYSROOT/lib -llog -lnativewindow -landroid -lnativewindow_vndk"
 
 cat <<EOF > "$CROSS_FILE"
@@ -1291,8 +1284,8 @@ strip = '$STRIP'
 pkg-config = '$PKG_WRAPPER'
 
 [built-in options]
-c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h', '-DPANVK_GRALLOC_HIDL_MAPPER4']
-cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h', '-DPANVK_GRALLOC_HIDL_MAPPER4']
+c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
+cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
 c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$NDK_LIB_DIR', '-L$SYSROOT/lib', '-llog', '-lnativewindow', '-landroid', '-lnativewindow_vndk']
 cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$NDK_LIB_DIR', '-L$SYSROOT/lib', '-llog', '-lnativewindow', '-landroid', '-lnativewindow_vndk']
 
