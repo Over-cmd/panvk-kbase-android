@@ -820,6 +820,231 @@ static inline int gralloc_close(struct alloc_device_t* device) {
 EOF
 fi
 
+# Fallback <hardware/gralloc1.h> compatibility header for u_gralloc_qcom.c
+if [ ! -f "$SYSROOT/include/hardware/gralloc1.h" ]; then
+  cat <<'EOF' > "$SYSROOT/include/hardware/gralloc1.h"
+#ifndef _ANDROID_HARDWARE_GRALLOC1_COMPAT_H
+#define _ANDROID_HARDWARE_GRALLOC1_COMPAT_H
+
+#include <stdint.h>
+#include <system/graphics.h>
+#include <hardware/hardware.h>
+#include <hardware/gralloc.h>
+#include <cutils/native_handle.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define GRALLOC1_MODULE_API_VERSION_1_0 HARDWARE_MODULE_API_VERSION(1, 0)
+#define GRALLOC1_DEVICE_API_VERSION_1_0 HARDWARE_DEVICE_API_VERSION(1, 0)
+#define GRALLOC1_API_VERSION_1_0 0x010000
+
+typedef int32_t gralloc1_error_t;
+typedef uint64_t gralloc1_backing_store_id_t;
+typedef struct gralloc1_buffer_descriptor_t *gralloc1_buffer_descriptor_t;
+
+enum {
+    GRALLOC1_ERROR_NONE = 0,
+    GRALLOC1_ERROR_BAD_DESCRIPTOR = 1,
+    GRALLOC1_ERROR_BAD_HANDLE = 2,
+    GRALLOC1_ERROR_BAD_VALUE = 3,
+    GRALLOC1_ERROR_NOT_SHARED = 4,
+    GRALLOC1_ERROR_NO_RESOURCES = 5,
+    GRALLOC1_ERROR_UNDEFINED = 6,
+    GRALLOC1_ERROR_UNSUPPORTED = 7,
+};
+
+typedef enum {
+    GRALLOC1_CAPABILITY_INVALID = 0,
+    GRALLOC1_CAPABILITY_LAYERED_BUFFERS = 1,
+    GRALLOC1_CAPABILITY_REGISTRATION_DEFERRED = 2,
+    GRALLOC1_CAPABILITY_TEST_ALLOCATE = 3,
+    GRALLOC1_CAPABILITY_LOCK_YZ = 4,
+} gralloc1_capability_t;
+
+typedef enum {
+    GRALLOC1_FUNCTION_INVALID = 0,
+    GRALLOC1_FUNCTION_DUMP = 1,
+    GRALLOC1_FUNCTION_CREATE_DESCRIPTOR = 2,
+    GRALLOC1_FUNCTION_DESTROY_DESCRIPTOR = 3,
+    GRALLOC1_FUNCTION_SET_CONSUMER_USAGE = 4,
+    GRALLOC1_FUNCTION_SET_DIMENSIONS = 5,
+    GRALLOC1_FUNCTION_SET_FORMAT = 6,
+    GRALLOC1_FUNCTION_SET_PRODUCER_USAGE = 7,
+    GRALLOC1_FUNCTION_GET_BACKING_STORE = 8,
+    GRALLOC1_FUNCTION_GET_CONSUMER_USAGE = 9,
+    GRALLOC1_FUNCTION_GET_DIMENSIONS = 10,
+    GRALLOC1_FUNCTION_GET_FORMAT = 11,
+    GRALLOC1_FUNCTION_GET_PRODUCER_USAGE = 12,
+    GRALLOC1_FUNCTION_GET_STRIDE = 13,
+    GRALLOC1_FUNCTION_ALLOCATE = 14,
+    GRALLOC1_FUNCTION_RETAIN = 15,
+    GRALLOC1_FUNCTION_RELEASE = 16,
+    GRALLOC1_FUNCTION_GET_NUM_FLEX_PLANES = 17,
+    GRALLOC1_FUNCTION_LOCK = 18,
+    GRALLOC1_FUNCTION_LOCK_FLEX = 19,
+    GRALLOC1_FUNCTION_LOCK_YCBCR = 20,
+    GRALLOC1_FUNCTION_UNLOCK = 21,
+    GRALLOC1_FUNCTION_SET_LAYER_COUNT = 22,
+    GRALLOC1_FUNCTION_VALIDATE_BUFFER_SIZE = 23,
+    GRALLOC1_FUNCTION_GET_TRANSPORT_SIZE = 24,
+    GRALLOC1_FUNCTION_IMPORT_BUFFER = 25,
+} gralloc1_function_descriptor_t;
+
+typedef enum {
+    GRALLOC1_CONSUMER_USAGE_NONE = 0,
+    GRALLOC1_CONSUMER_USAGE_CPU_READ = 1ULL << 1,
+    GRALLOC1_CONSUMER_USAGE_CPU_READ_OFTEN = 1ULL << 2,
+    GRALLOC1_CONSUMER_USAGE_GPU_TEXTURE = 1ULL << 8,
+    GRALLOC1_CONSUMER_USAGE_HWCOMPOSER = 1ULL << 11,
+    GRALLOC1_CONSUMER_USAGE_CLIENT_TARGET = 1ULL << 12,
+    GRALLOC1_CONSUMER_USAGE_VIDEO_ENCODER = 1ULL << 16,
+    GRALLOC1_CONSUMER_USAGE_CAMERA = 1ULL << 17,
+    GRALLOC1_CONSUMER_USAGE_RENDERSCRIPT = 1ULL << 20,
+    GRALLOC1_CONSUMER_USAGE_PROTECTED = 1ULL << 14,
+} gralloc1_consumer_usage_t;
+
+typedef enum {
+    GRALLOC1_PRODUCER_USAGE_NONE = 0,
+    GRALLOC1_PRODUCER_USAGE_CPU_READ = 1ULL << 1,
+    GRALLOC1_PRODUCER_USAGE_CPU_READ_OFTEN = 1ULL << 2,
+    GRALLOC1_PRODUCER_USAGE_CPU_WRITE = 1ULL << 4,
+    GRALLOC1_PRODUCER_USAGE_CPU_WRITE_OFTEN = 1ULL << 5,
+    GRALLOC1_PRODUCER_USAGE_GPU_RENDER_TARGET = 1ULL << 9,
+    GRALLOC1_PRODUCER_USAGE_CAMERA = 1ULL << 17,
+    GRALLOC1_PRODUCER_USAGE_PROTECTED = 1ULL << 14,
+    GRALLOC1_PRODUCER_USAGE_PRIVATE_0 = 1ULL << 28,
+    GRALLOC1_PRODUCER_USAGE_PRIVATE_1 = 1ULL << 29,
+    GRALLOC1_PRODUCER_USAGE_PRIVATE_2 = 1ULL << 30,
+    GRALLOC1_PRODUCER_USAGE_PRIVATE_3 = 1ULL << 31,
+} gralloc1_producer_usage_t;
+
+typedef struct gralloc1_rect_t {
+    int32_t left;
+    int32_t top;
+    int32_t width;
+    int32_t height;
+} gralloc1_rect_t;
+
+typedef void (*gralloc1_function_pointer_t)(void);
+
+typedef struct gralloc1_device_t {
+    struct hw_device_t common;
+    void (*getCapabilities)(struct gralloc1_device_t *device,
+                          uint32_t *outCount,
+                          int32_t *outCapabilities);
+    gralloc1_function_pointer_t (*getFunction)(struct gralloc1_device_t *device,
+                                               int32_t descriptor);
+} gralloc1_device_t;
+
+typedef int32_t (*GRALLOC1_PFN_CREATE_DESCRIPTOR)(gralloc1_device_t *device,
+                                                  gralloc1_buffer_descriptor_t *outDescriptor);
+typedef int32_t (*GRALLOC1_PFN_DESTROY_DESCRIPTOR)(gralloc1_device_t *device,
+                                                   gralloc1_buffer_descriptor_t descriptor);
+typedef int32_t (*GRALLOC1_PFN_SET_CONSUMER_USAGE)(gralloc1_device_t *device,
+                                                   gralloc1_buffer_descriptor_t descriptor,
+                                                   uint64_t usage);
+typedef int32_t (*GRALLOC1_PFN_SET_PRODUCER_USAGE)(gralloc1_device_t *device,
+                                                   gralloc1_buffer_descriptor_t descriptor,
+                                                   uint64_t usage);
+typedef int32_t (*GRALLOC1_PFN_SET_DIMENSIONS)(gralloc1_device_t *device,
+                                               gralloc1_buffer_descriptor_t descriptor,
+                                               uint32_t width,
+                                               uint32_t height);
+typedef int32_t (*GRALLOC1_PFN_SET_FORMAT)(gralloc1_device_t *device,
+                                           gralloc1_buffer_descriptor_t descriptor,
+                                           int32_t format);
+typedef int32_t (*GRALLOC1_PFN_SET_LAYER_COUNT)(gralloc1_device_t *device,
+                                                gralloc1_buffer_descriptor_t descriptor,
+                                                uint32_t layerCount);
+typedef int32_t (*GRALLOC1_PFN_ALLOCATE)(gralloc1_device_t *device,
+                                         uint32_t numDescriptors,
+                                         const gralloc1_buffer_descriptor_t *descriptors,
+                                         buffer_handle_t *outBuffers);
+typedef int32_t (*GRALLOC1_PFN_RETAIN)(gralloc1_device_t *device,
+                                       buffer_handle_t buffer);
+typedef int32_t (*GRALLOC1_PFN_RELEASE)(gralloc1_device_t *device,
+                                        buffer_handle_t buffer);
+typedef int32_t (*GRALLOC1_PFN_GET_BACKING_STORE)(gralloc1_device_t *device,
+                                                  buffer_handle_t buffer,
+                                                  gralloc1_backing_store_id_t *outStore);
+typedef int32_t (*GRALLOC1_PFN_GET_CONSUMER_USAGE)(gralloc1_device_t *device,
+                                                   buffer_handle_t buffer,
+                                                   uint64_t *outUsage);
+typedef int32_t (*GRALLOC1_PFN_GET_PRODUCER_USAGE)(gralloc1_device_t *device,
+                                                   buffer_handle_t buffer,
+                                                   uint64_t *outUsage);
+typedef int32_t (*GRALLOC1_PFN_GET_DIMENSIONS)(gralloc1_device_t *device,
+                                               buffer_handle_t buffer,
+                                               uint32_t *outWidth,
+                                               uint32_t *outHeight);
+typedef int32_t (*GRALLOC1_PFN_GET_FORMAT)(gralloc1_device_t *device,
+                                           buffer_handle_t buffer,
+                                           int32_t *outFormat);
+typedef int32_t (*GRALLOC1_PFN_GET_STRIDE)(gralloc1_device_t *device,
+                                           buffer_handle_t buffer,
+                                           uint32_t *outStride);
+typedef int32_t (*GRALLOC1_PFN_LOCK)(gralloc1_device_t *device,
+                                     buffer_handle_t buffer,
+                                     uint64_t producerUsage,
+                                     uint64_t consumerUsage,
+                                     const gralloc1_rect_t *accessRegion,
+                                     void **outData,
+                                     int32_t acquireFence);
+typedef int32_t (*GRALLOC1_PFN_LOCK_YCBCR)(gralloc1_device_t *device,
+                                           buffer_handle_t buffer,
+                                           uint64_t producerUsage,
+                                           uint64_t consumerUsage,
+                                           const gralloc1_rect_t *accessRegion,
+                                           android_ycbcr_t *outYcbcr,
+                                           int32_t acquireFence);
+typedef int32_t (*GRALLOC1_PFN_UNLOCK)(gralloc1_device_t *device,
+                                       buffer_handle_t buffer,
+                                       int32_t *outReleaseFence);
+typedef int32_t (*GRALLOC1_PFN_GET_TRANSPORT_SIZE)(gralloc1_device_t *device,
+                                                   buffer_handle_t buffer,
+                                                   uint32_t *outNumFds,
+                                                   uint32_t *outNumInts);
+typedef int32_t (*GRALLOC1_PFN_VALIDATE_BUFFER_SIZE)(gralloc1_device_t *device,
+                                                      buffer_handle_t buffer,
+                                                      uint32_t width,
+                                                      uint32_t height,
+                                                      int32_t format,
+                                                      uint64_t producerUsage,
+                                                      uint64_t consumerUsage,
+                                                      uint32_t stride);
+typedef int32_t (*GRALLOC1_PFN_IMPORT_BUFFER)(gralloc1_device_t *device,
+                                              const buffer_handle_t rawHandle,
+                                              buffer_handle_t *outBuffer);
+
+static inline int gralloc1_open(const hw_module_t *module,
+                                gralloc1_device_t **device) {
+    if (!module || !device) {
+        return -EINVAL;
+    }
+    if (!module->methods || !module->methods->open) {
+        return -ENODEV;
+    }
+    return module->methods->open(module, GRALLOC_HARDWARE_GPU0,
+                                 (hw_device_t **)device);
+}
+
+static inline int gralloc1_close(gralloc1_device_t *device) {
+    if (!device) {
+        return -EINVAL;
+    }
+    return device->common.close(&device->common);
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+EOF
+fi
+
 if [ ! -e "$SYSROOT/lib/libhardware.so" ]; then
   "$ANDROID_AR" rcs "$SYSROOT/lib/libhardware.a"
   "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libhardware.so -x c - -o "$SYSROOT/lib/libhardware.so" <<'EOF'
