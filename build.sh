@@ -212,7 +212,7 @@ env -i \
 
 export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$HOST_PATH"
 
-mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils" "$SYSROOT/include/hardware" "$SYSROOT/include/system"
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils" "$SYSROOT/include/hardware" "$SYSROOT/include/system" "$SYSROOT/include/vndk"
 
 sync_pc_files() {
   mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
@@ -369,6 +369,56 @@ static inline int native_handle_delete(native_handle_t* h) {
 
 #endif
 EOF
+
+# Fallback <vndk/hardware_buffer.h> wrapping NDK <android/hardware_buffer.h>
+if [ ! -f "$SYSROOT/include/vndk/hardware_buffer.h" ]; then
+  cat <<'EOF' > "$SYSROOT/include/vndk/hardware_buffer.h"
+#ifndef _ANDROID_VNDK_HARDWARE_BUFFER_COMPAT_H
+#define _ANDROID_VNDK_HARDWARE_BUFFER_COMPAT_H
+
+#include <android/hardware_buffer.h>
+#include <cutils/native_handle.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifndef AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420
+#define AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420 0x23
+#endif
+#ifndef AHARDWAREBUFFER_FORMAT_YCbCr_420_888
+#define AHARDWAREBUFFER_FORMAT_YCbCr_420_888 0x23
+#endif
+#ifndef AHARDWAREBUFFER_FORMAT_YV12
+#define AHARDWAREBUFFER_FORMAT_YV12 0x32315659
+#endif
+
+static inline int AHardwareBuffer_from_native_handle(
+    const struct AHardwareBuffer_Desc *desc,
+    const native_handle_t *handle,
+    AHardwareBuffer **outBuffer) {
+    (void)desc;
+    (void)handle;
+    if (outBuffer) {
+        *outBuffer = NULL;
+    }
+    return -1;
+}
+
+static inline const native_handle_t *AHardwareBuffer_to_native_handle(
+    const AHardwareBuffer *buffer) {
+    (void)buffer;
+    return NULL;
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+EOF
+fi
 
 # Android NDK lacks libsync's sync_wait() and sync_merge(); provide compatibility in <sync.h>
 cat <<'EOF' > "$SYSROOT/include/sync.h"
