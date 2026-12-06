@@ -1215,11 +1215,13 @@ Cflags: -I\${includedir}
 EOF
 fi
 
-# Provide libnativewindow VNDK symbol stubs while delegating NDK symbols to the real NDK libnativewindow.so
-NDK_NATIVEWINDOW_SO="$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API}/libnativewindow.so"
+# Provide libnativewindow VNDK symbol stubs while delegating NDK symbols to libnativewindow.so and libandroid.so
+NDK_LIB_DIR="$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API}"
+NDK_NATIVEWINDOW_SO="$NDK_LIB_DIR/libnativewindow.so"
+NDK_ANDROID_SO="$NDK_LIB_DIR/libandroid.so"
 "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared \
   -Wl,-soname,libnativewindow.so \
-  -Wl,--no-as-needed "$NDK_NATIVEWINDOW_SO" \
+  -Wl,--no-as-needed "$NDK_NATIVEWINDOW_SO" "$NDK_ANDROID_SO" \
   -x c - -o "$SYSROOT/lib/libnativewindow.so" <<'EOF'
 #include <vndk/hardware_buffer.h>
 __attribute__((weak))
@@ -1248,7 +1250,7 @@ includedir=$TOOLCHAIN/sysroot/usr/include
 Name: nativewindow
 Description: Android libnativewindow with VNDK symbols for cross-build
 Version: ${API}
-Libs: -L\${libdir} -L$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API} -lnativewindow
+Libs: -L\${libdir} -L$NDK_LIB_DIR -lnativewindow -landroid
 Cflags: -I$SYSROOT/include -I\${includedir}
 EOF
 
@@ -1279,7 +1281,7 @@ export ACLOCAL="aclocal -I $SYSROOT/share/aclocal -I /usr/share/aclocal"
 export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
 export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
 export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
-export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib -L$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API} -llog -lnativewindow"
+export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib -L$NDK_LIB_DIR -llog -lnativewindow -landroid"
 
 cat <<EOF > "$CROSS_FILE"
 [binaries]
@@ -1292,8 +1294,8 @@ pkg-config = '$PKG_WRAPPER'
 [built-in options]
 c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h', '-DPANVK_GRALLOC_HIDL_MAPPER4']
 cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h', '-DPANVK_GRALLOC_HIDL_MAPPER4']
-c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-L$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API}', '-llog', '-lnativewindow']
-cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-L$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API}', '-llog', '-lnativewindow']
+c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-L$NDK_LIB_DIR', '-llog', '-lnativewindow', '-landroid']
+cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-L$NDK_LIB_DIR', '-llog', '-lnativewindow', '-landroid']
 
 [host_machine]
 system = 'android'
