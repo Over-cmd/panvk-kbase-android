@@ -552,6 +552,14 @@ typedef enum {
     HAL_PIXEL_FORMAT_STENCIL_8          = 0x35,
 } android_pixel_format_t;
 
+#ifndef HAL_PIXEL_FORMAT_YCbCr_420_888
+#define HAL_PIXEL_FORMAT_YCbCr_420_888 0x23
+#endif
+
+#ifndef HAL_PIXEL_FORMAT_YV12
+#define HAL_PIXEL_FORMAT_YV12 0x32315659
+#endif
+
 typedef enum {
     HAL_DATASPACE_UNKNOWN               = 0x0,
     HAL_DATASPACE_SRGB                  = 0x08c10000,
