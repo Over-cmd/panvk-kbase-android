@@ -579,8 +579,9 @@ rm -rf build-android
   -Dandroid-strict=false \
   -Dandroid-libbacktrace=disabled \
   -Dplatform-sdk-version="$API" \
-  -Dgallium-drivers= \
+  -Dgallium-drivers='[]' \
   -Dvulkan-drivers=panfrost \
+  -Dvulkan-beta=true \
   -Dpanfrost-kmds=kbase \
   -Dpanfrost-rust=false \
   -Dvulkan-icd-dir=share/vulkan/icd.d \
