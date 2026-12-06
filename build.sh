@@ -423,7 +423,7 @@ int AHardwareBuffer_createFromHandle(
 #endif
 EOF
 
-# Android NDK lacks libsync's sync_wait() and sync_merge(); provide compatibility in <sync.h>
+# Android NDK lacks libsync's sync_wait() and sync_merge(); provide compatibility in <sync.h> and <libsync.h>
 cat <<'EOF' > "$SYSROOT/include/sync.h"
 #ifndef _ANDROID_SYNC_WAIT_COMPAT_H
 #define _ANDROID_SYNC_WAIT_COMPAT_H
@@ -501,6 +501,15 @@ static inline int sync_merge(const char *name, int fd1, int fd2) {
 #ifdef __cplusplus
 }
 #endif
+
+#endif
+EOF
+
+cat <<'EOF' > "$SYSROOT/include/libsync.h"
+#ifndef _ANDROID_LIBSYNC_COMPAT_H
+#define _ANDROID_LIBSYNC_COMPAT_H
+
+#include <sync.h>
 
 #endif
 EOF
