@@ -691,7 +691,7 @@ extern "C" {
 #define MAKE_HARDWARE_MODULE_ID(maj, min) (((maj) << 8) | ((min) & 0xff))
 #define HARDWARE_MODULE_API_VERSION(maj, min) ((((maj) & 0xff) << 8) | ((min) & 0xff))
 #define HARDWARE_DEVICE_API_VERSION(maj, min) ((((maj) & 0xff) << 8) | ((min) & 0xff))
-#define HARDWARE_MAKE_API_VERSION(maj, min) ((((maj) & 0xff) << 24) | (((min) & 0xff) << 16))
+#define HARDWARE_MAKE_API_VERSION(maj, min) ((((maj) & 0xff) << 8) | ((min) & 0xff))
 
 struct hw_module_t;
 struct hw_device_t;
@@ -1114,7 +1114,7 @@ cat <<'EOF' > "$SYSROOT/include/hardware/hwvulkan.h"
 extern "C" {
 #endif
 
-#define HWVULKAN_DISPATCH_MAGIC 0x49434423
+#define HWVULKAN_DISPATCH_MAGIC 30261470ULL
 
 #define HWVULKAN_MODULE_API_VERSION_0_1 HARDWARE_MODULE_API_VERSION(0, 1)
 #define HWVULKAN_DEVICE_API_VERSION_0_1 HARDWARE_DEVICE_API_VERSION(0, 1)
