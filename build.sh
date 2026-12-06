@@ -1097,6 +1097,46 @@ static inline int gralloc1_close(gralloc1_device_t *device) {
 EOF
 fi
 
+# Fallback <hardware/hwvulkan.h> compatibility header for vk_android.c
+if [ ! -f "$SYSROOT/include/hardware/hwvulkan.h" ]; then
+  cat <<'EOF' > "$SYSROOT/include/hardware/hwvulkan.h"
+#ifndef _ANDROID_HARDWARE_HWVULKAN_COMPAT_H
+#define _ANDROID_HARDWARE_HWVULKAN_COMPAT_H
+
+#include <stdint.h>
+#include <hardware/hardware.h>
+#include <vulkan/vulkan.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define HWVULKAN_MODULE_API_VERSION_0_1 HARDWARE_MODULE_API_VERSION(0, 1)
+#define HWVULKAN_DEVICE_API_VERSION_0_1 HARDWARE_DEVICE_API_VERSION(0, 1)
+
+#define HWVULKAN_HARDWARE_MODULE_ID "vulkan"
+#define HWVULKAN_DEVICE_0 "vulkan0"
+
+typedef struct hwvulkan_module_t {
+    struct hw_module_t common;
+} hwvulkan_module_t;
+
+typedef struct hwvulkan_device_t {
+    struct hw_device_t common;
+
+    PFN_vkEnumerateInstanceExtensionProperties EnumerateInstanceExtensionProperties;
+    PFN_vkCreateInstance CreateInstance;
+    PFN_vkGetInstanceProcAddr GetInstanceProcAddr;
+} hwvulkan_device_t;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+EOF
+fi
+
 if [ ! -e "$SYSROOT/lib/libhardware.so" ]; then
   "$ANDROID_AR" rcs "$SYSROOT/lib/libhardware.a"
   "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libhardware.so -x c - -o "$SYSROOT/lib/libhardware.so" <<'EOF'
