@@ -212,7 +212,7 @@ env -i \
 
 export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$HOST_PATH"
 
-mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils"
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils" "$SYSROOT/include/hardware"
 
 sync_pc_files() {
   mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
@@ -452,7 +452,7 @@ static inline int sync_merge(const char *name, int fd1, int fd2) {
 #endif
 EOF
 
-# Install real prebuilt IMapper4 / HIDL / Gralloc4 / AIDL / cutils headers & libs if provided
+# Install real prebuilt IMapper4 / HIDL / Gralloc4 / AIDL / cutils / hardware headers & libs if provided
 if [ -n "$MAPPER4_PREBUILT_URL" ] && [ -z "$MAPPER4_PREBUILT_DIR" ]; then
   echo "==> Downloading IMapper4 prebuilt bundle from $MAPPER4_PREBUILT_URL..."
   MAPPER4_PREBUILT_DIR="/tmp/mapper4-prebuilt"
@@ -500,6 +500,94 @@ Libs: -L\${libdir} -lcutils
 Cflags: -I\${includedir}
 EOF
 fi
+
+# Fallback libhardware header + stub + .pc ONLY if not already provided in $SYSROOT
+if [ ! -f "$SYSROOT/include/hardware/hardware.h" ]; then
+  cat <<'EOF' > "$SYSROOT/include/hardware/hardware.h"
+#ifndef _ANDROID_HARDWARE_COMPAT_H
+#define _ANDROID_HARDWARE_COMPAT_H
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <errno.h>
+#include <cutils/native_handle.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define HARDWARE_MODULE_TAG 0x48574d54
+#define HARDWARE_DEVICE_TAG 0x48574454
+#define MAKE_HARDWARE_MODULE_ID(maj, min) (((maj) << 8) | ((min) & 0xff))
+
+struct hw_module_t;
+struct hw_device_t;
+
+typedef struct hw_module_methods_t {
+    int (*open)(const struct hw_module_t* module, const char* id,
+                struct hw_device_t** device);
+} hw_module_methods_t;
+
+typedef struct hw_module_t {
+    uint32_t tag;
+    uint16_t module_api_version;
+    uint16_t hal_api_version;
+    const char *id;
+    const char *name;
+    const char *author;
+    struct hw_module_methods_t* methods;
+    void* dso;
+    uint32_t reserved[32 - 7];
+} hw_module_t;
+
+typedef struct hw_device_t {
+    uint32_t tag;
+    uint32_t version;
+    struct hw_module_t* module;
+    uint32_t reserved[12];
+    int (*close)(struct hw_device_t* device);
+} hw_device_t;
+
+static inline int hw_get_module(const char *id, const struct hw_module_t **module) {
+    (void)id;
+    if (module) {
+        *module = NULL;
+    }
+    return -ENODEV;
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+EOF
+fi
+
+if [ ! -e "$SYSROOT/lib/libhardware.so" ]; then
+  "$ANDROID_AR" rcs "$SYSROOT/lib/libhardware.a"
+  "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libhardware.so -x c - -o "$SYSROOT/lib/libhardware.so" <<'EOF'
+#include <hardware/hardware.h>
+void __android_hardware_stub(void) {}
+EOF
+  cp -f "$SYSROOT/lib/libhardware.a" "$SYSROOT/lib/libhardware.so" "$SYSROOT/lib/aarch64-linux-android/"
+fi
+
+if [ ! -f "$SYSROOT/lib/pkgconfig/hardware.pc" ]; then
+  cat <<EOF > "$SYSROOT/lib/pkgconfig/hardware.pc"
+prefix=$SYSROOT
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: hardware
+Description: Android libhardware library for cross-build
+Version: 1.0
+Libs: -L\${libdir} -lhardware
+Cflags: -I\${includedir}
+EOF
+fi
+
 sync_pc_files
 
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
