@@ -629,6 +629,22 @@ Cflags: -I\${includedir}
 EOF
 fi
 
+# Android NDK includes libnativewindow in sysroot, but lacks nativewindow.pc for pkg-config
+if [ ! -f "$SYSROOT/lib/pkgconfig/nativewindow.pc" ]; then
+  cat <<EOF > "$SYSROOT/lib/pkgconfig/nativewindow.pc"
+prefix=$TOOLCHAIN/sysroot/usr
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib/aarch64-linux-android/${API}
+includedir=\${prefix}/include
+
+Name: nativewindow
+Description: Android NDK libnativewindow pkg-config descriptor
+Version: ${API}
+Libs: -L\${libdir} -lnativewindow
+Cflags: -I\${includedir}
+EOF
+fi
+
 sync_pc_files
 
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
