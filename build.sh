@@ -1215,13 +1215,19 @@ Cflags: -I\${includedir}
 EOF
 fi
 
-# Provide libnativewindow VNDK symbol stubs (AHardwareBuffer_getNativeHandle / createFromHandle) + nativewindow.pc
-"$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libnativewindow.so -x c - -o "$SYSROOT/lib/libnativewindow.so" <<'EOF'
+# Provide libnativewindow VNDK symbol stubs while delegating NDK symbols to the real NDK libnativewindow.so
+NDK_NATIVEWINDOW_SO="$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API}/libnativewindow.so"
+"$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared \
+  -Wl,-soname,libnativewindow.so \
+  -Wl,--no-as-needed "$NDK_NATIVEWINDOW_SO" \
+  -x c - -o "$SYSROOT/lib/libnativewindow.so" <<'EOF'
 #include <vndk/hardware_buffer.h>
+__attribute__((weak))
 const native_handle_t *AHardwareBuffer_getNativeHandle(const AHardwareBuffer *buffer) {
     (void)buffer;
     return 0;
 }
+__attribute__((weak))
 int AHardwareBuffer_createFromHandle(const AHardwareBuffer_Desc *desc,
                                      const native_handle_t *handle,
                                      int32_t method,
@@ -1273,7 +1279,7 @@ export ACLOCAL="aclocal -I $SYSROOT/share/aclocal -I /usr/share/aclocal"
 export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
 export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
 export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -include $SYSROOT/include/sync.h -DPANVK_GRALLOC_HIDL_MAPPER4"
-export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib -llog"
+export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib -L$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API} -llog -lnativewindow"
 
 cat <<EOF > "$CROSS_FILE"
 [binaries]
@@ -1286,8 +1292,8 @@ pkg-config = '$PKG_WRAPPER'
 [built-in options]
 c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h', '-DPANVK_GRALLOC_HIDL_MAPPER4']
 cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-include', '$SYSROOT/include/sync.h', '-DPANVK_GRALLOC_HIDL_MAPPER4']
-c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-llog']
-cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-llog']
+c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-L$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API}', '-llog', '-lnativewindow']
+cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-L$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API}', '-llog', '-lnativewindow']
 
 [host_machine]
 system = 'android'
