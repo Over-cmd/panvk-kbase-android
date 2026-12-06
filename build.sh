@@ -564,6 +564,144 @@ static inline int hw_get_module(const char *id, const struct hw_module_t **modul
 EOF
 fi
 
+# Fallback <hardware/gralloc.h> compatibility header for u_gralloc_internal.c
+if [ ! -f "$SYSROOT/include/hardware/gralloc.h" ]; then
+  cat <<'EOF' > "$SYSROOT/include/hardware/gralloc.h"
+#ifndef _ANDROID_HARDWARE_GRALLOC_COMPAT_H
+#define _ANDROID_HARDWARE_GRALLOC_COMPAT_H
+
+#include <stdint.h>
+#include <hardware/hardware.h>
+#include <cutils/native_handle.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define GRALLOC_MODULE_API_VERSION_0_1 HARDWARE_MODULE_API_VERSION(0, 1)
+#define GRALLOC_MODULE_API_VERSION_0_2 HARDWARE_MODULE_API_VERSION(0, 2)
+#define GRALLOC_MODULE_API_VERSION_0_3 HARDWARE_MODULE_API_VERSION(0, 3)
+#define GRALLOC_MODULE_API_VERSION_0_4 HARDWARE_MODULE_API_VERSION(0, 4)
+
+#define GRALLOC_DEVICE_API_VERSION_0_1 HARDWARE_DEVICE_API_VERSION(0, 1)
+
+#define GRALLOC_HARDWARE_MODULE_ID "gralloc"
+#define GRALLOC_HARDWARE_GPU0 "gpu0"
+
+enum {
+    GRALLOC_USAGE_SW_READ_NEVER         = 0x00000000U,
+    GRALLOC_USAGE_SW_READ_RARELY        = 0x00000002U,
+    GRALLOC_USAGE_SW_READ_OFTEN         = 0x00000003U,
+    GRALLOC_USAGE_SW_READ_MASK          = 0x0000000FU,
+
+    GRALLOC_USAGE_SW_WRITE_NEVER        = 0x00000000U,
+    GRALLOC_USAGE_SW_WRITE_RARELY       = 0x00000020U,
+    GRALLOC_USAGE_SW_WRITE_OFTEN        = 0x00000030U,
+    GRALLOC_USAGE_SW_WRITE_MASK         = 0x000000F0U,
+
+    GRALLOC_USAGE_HW_TEXTURE            = 0x00000100U,
+    GRALLOC_USAGE_HW_RENDER             = 0x00000200U,
+    GRALLOC_USAGE_HW_2D                 = 0x00000400U,
+    GRALLOC_USAGE_HW_COMPOSER           = 0x00000800U,
+    GRALLOC_USAGE_HW_FB                 = 0x00001000U,
+    GRALLOC_USAGE_EXTERNAL_DISP         = 0x00002000U,
+    GRALLOC_USAGE_PROTECTED             = 0x00004000U,
+    GRALLOC_USAGE_HW_VIDEO_ENCODER      = 0x00010000U,
+    GRALLOC_USAGE_HW_CAMERA_WRITE       = 0x00020000U,
+    GRALLOC_USAGE_HW_CAMERA_READ        = 0x00040000U,
+    GRALLOC_USAGE_HW_CAMERA_ZSL         = 0x00060000U,
+    GRALLOC_USAGE_HW_CAMERA_MASK        = 0x00060000U,
+    GRALLOC_USAGE_HW_MOTOROLA_NA        = 0x00080000U,
+    GRALLOC_USAGE_HW_MASK               = 0x000FFF00U,
+
+    GRALLOC_USAGE_RENDERSCRIPT          = 0x00100000U,
+    GRALLOC_USAGE_HW_ION                = 0x04000000U,
+    GRALLOC_USAGE_FRONT_BUFFER          = 0x10000000U,
+
+    GRALLOC_USAGE_PRIVATE_0             = 0x10000000U,
+    GRALLOC_USAGE_PRIVATE_1             = 0x20000000U,
+    GRALLOC_USAGE_PRIVATE_2             = 0x40000000U,
+    GRALLOC_USAGE_PRIVATE_3             = 0x80000000U,
+    GRALLOC_USAGE_PRIVATE_MASK          = 0xF0000000U,
+};
+
+typedef struct gralloc_module_t {
+    struct hw_module_t common;
+
+    int (*registerBuffer)(struct gralloc_module_t const* module,
+                          buffer_handle_t handle);
+    int (*unregisterBuffer)(struct gralloc_module_t const* module,
+                            buffer_handle_t handle);
+    int (*lock)(struct gralloc_module_t const* module,
+                buffer_handle_t handle, int usage,
+                int l, int t, int w, int h,
+                void** vaddr);
+    int (*unlock)(struct gralloc_module_t const* module,
+                  buffer_handle_t handle);
+    int (*perform)(struct gralloc_module_t const* module,
+                   int operation, ...);
+    int (*lock_ycbcr)(struct gralloc_module_t const* module,
+                      buffer_handle_t handle, int usage,
+                      int l, int t, int w, int h,
+                      void* ycbcr);
+    int (*lockAsync)(struct gralloc_module_t const* module,
+                     buffer_handle_t handle, int usage,
+                     int l, int t, int w, int h,
+                     void** vaddr, int fenceFd);
+    int (*unlockAsync)(struct gralloc_module_t const* module,
+                       buffer_handle_t handle, int* fenceFd);
+    int (*lockAsync_ycbcr)(struct gralloc_module_t const* module,
+                           buffer_handle_t handle, int usage,
+                           int l, int t, int w, int h,
+                           void* ycbcr, int fenceFd);
+    int (*getTransportSize)(struct gralloc_module_t const* module,
+                            buffer_handle_t handle,
+                            uint32_t* outTransportNumFds,
+                            uint32_t* outTransportNumInts);
+    int (*validateBufferSize)(struct gralloc_module_t const* module,
+                              buffer_handle_t handle,
+                              int w, int h, int format, int usage,
+                              uint32_t stride);
+} gralloc_module_t;
+
+typedef struct alloc_device_t {
+    struct hw_device_t common;
+
+    int (*alloc)(struct alloc_device_t* dev,
+                 int w, int h, int format, int usage,
+                 buffer_handle_t* handle, int* stride);
+    int (*free)(struct alloc_device_t* dev,
+                buffer_handle_t handle);
+    int (*dump)(struct alloc_device_t *dev, char *buff, int buff_len);
+} alloc_device_t;
+
+static inline int gralloc_open(const struct hw_module_t* module,
+                               struct alloc_device_t** device) {
+    if (!module || !device) {
+        return -EINVAL;
+    }
+    if (!module->methods || !module->methods->open) {
+        return -ENODEV;
+    }
+    return module->methods->open(module, GRALLOC_HARDWARE_GPU0,
+                                 (struct hw_device_t**)device);
+}
+
+static inline int gralloc_close(struct alloc_device_t* device) {
+    if (!device) {
+        return -EINVAL;
+    }
+    return device->common.close(&device->common);
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+EOF
+fi
+
 if [ ! -e "$SYSROOT/lib/libhardware.so" ]; then
   "$ANDROID_AR" rcs "$SYSROOT/lib/libhardware.a"
   "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libhardware.so -x c - -o "$SYSROOT/lib/libhardware.so" <<'EOF'
