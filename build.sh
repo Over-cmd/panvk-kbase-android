@@ -691,6 +691,7 @@ extern "C" {
 #define MAKE_HARDWARE_MODULE_ID(maj, min) (((maj) << 8) | ((min) & 0xff))
 #define HARDWARE_MODULE_API_VERSION(maj, min) ((((maj) & 0xff) << 8) | ((min) & 0xff))
 #define HARDWARE_DEVICE_API_VERSION(maj, min) ((((maj) & 0xff) << 8) | ((min) & 0xff))
+#define HARDWARE_MAKE_API_VERSION(maj, min) ((((maj) & 0xff) << 24) | (((min) & 0xff) << 16))
 
 struct hw_module_t;
 struct hw_device_t;
@@ -1101,8 +1102,7 @@ EOF
 fi
 
 # Fallback <hardware/hwvulkan.h> compatibility header for vk_android.c
-if [ ! -f "$SYSROOT/include/hardware/hwvulkan.h" ]; then
-  cat <<'EOF' > "$SYSROOT/include/hardware/hwvulkan.h"
+cat <<'EOF' > "$SYSROOT/include/hardware/hwvulkan.h"
 #ifndef _ANDROID_HARDWARE_HWVULKAN_COMPAT_H
 #define _ANDROID_HARDWARE_HWVULKAN_COMPAT_H
 
@@ -1113,6 +1113,8 @@ if [ ! -f "$SYSROOT/include/hardware/hwvulkan.h" ]; then
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#define HWVULKAN_DISPATCH_MAGIC 0x49434423
 
 #define HWVULKAN_MODULE_API_VERSION_0_1 HARDWARE_MODULE_API_VERSION(0, 1)
 #define HWVULKAN_DEVICE_API_VERSION_0_1 HARDWARE_DEVICE_API_VERSION(0, 1)
@@ -1138,7 +1140,6 @@ typedef struct hwvulkan_device_t {
 
 #endif
 EOF
-fi
 
 if [ ! -e "$SYSROOT/lib/libhardware.so" ]; then
   "$ANDROID_AR" rcs "$SYSROOT/lib/libhardware.a"
