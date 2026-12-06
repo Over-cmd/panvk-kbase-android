@@ -9,6 +9,8 @@ SYSROOT="${SYSROOT:-/tmp/android-sysroot}"
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
 PLATFORMS="${PLATFORMS:-android}"
 XORG_DEPS_DIR="${XORG_DEPS_DIR:-/tmp/xorg-aarch64-src}"
+MAPPER4_PREBUILT_DIR="${MAPPER4_PREBUILT_DIR:-}"
+MAPPER4_PREBUILT_URL="${MAPPER4_PREBUILT_URL:-}"
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 TARGET="aarch64-linux-android${API}"
 CROSS_FILE="/tmp/android-aarch64.ini"
@@ -211,6 +213,12 @@ env -i \
 export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$HOST_PATH"
 
 mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils"
+
+sync_pc_files() {
+  mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
+  cp -rn "$SYSROOT/lib/pkgconfig/"*.pc "$SYSROOT/lib/aarch64-linux-android/pkgconfig/" 2>/dev/null || true
+  cp -rn "$SYSROOT/share/pkgconfig/"*.pc "$SYSROOT/lib/aarch64-linux-android/pkgconfig/" 2>/dev/null || true
+}
 
 # Android Bionic includes pthread and rt functions in libc; provide stubs so -lpthread and -lrt resolve
 "$ANDROID_AR" rcs "$SYSROOT/lib/libpthread.a"
@@ -444,6 +452,56 @@ static inline int sync_merge(const char *name, int fd1, int fd2) {
 #endif
 EOF
 
+# Install real prebuilt IMapper4 / HIDL / Gralloc4 / AIDL / cutils headers & libs if provided
+if [ -n "$MAPPER4_PREBUILT_URL" ] && [ -z "$MAPPER4_PREBUILT_DIR" ]; then
+  echo "==> Downloading IMapper4 prebuilt bundle from $MAPPER4_PREBUILT_URL..."
+  MAPPER4_PREBUILT_DIR="/tmp/mapper4-prebuilt"
+  rm -rf "$MAPPER4_PREBUILT_DIR" /tmp/mapper4-bundle.tar.gz
+  curl -fsSL "$MAPPER4_PREBUILT_URL" -o /tmp/mapper4-bundle.tar.gz
+  mkdir -p "$MAPPER4_PREBUILT_DIR"
+  tar -xzf /tmp/mapper4-bundle.tar.gz -C "$MAPPER4_PREBUILT_DIR"
+fi
+
+if [ -n "$MAPPER4_PREBUILT_DIR" ] && [ -d "$MAPPER4_PREBUILT_DIR" ]; then
+  echo "==> Installing IMapper4 prebuilt headers & libs from $MAPPER4_PREBUILT_DIR into $SYSROOT..."
+  if [ -d "$MAPPER4_PREBUILT_DIR/include" ]; then
+    cp -rn "$MAPPER4_PREBUILT_DIR/include/"* "$SYSROOT/include/"
+  fi
+  if [ -d "$MAPPER4_PREBUILT_DIR/lib" ]; then
+    cp -rn "$MAPPER4_PREBUILT_DIR/lib/"* "$SYSROOT/lib/"
+    cp -rn "$MAPPER4_PREBUILT_DIR/lib/"*.so* "$SYSROOT/lib/aarch64-linux-android/" 2>/dev/null || true
+  fi
+  if [ -d "$MAPPER4_PREBUILT_DIR/pkgconfig" ]; then
+    cp -rn "$MAPPER4_PREBUILT_DIR/pkgconfig/"* "$SYSROOT/lib/pkgconfig/"
+  fi
+fi
+
+# Fallback libcutils stub + .pc ONLY if libcutils.so is not already provided in $SYSROOT/lib
+if [ ! -e "$SYSROOT/lib/libcutils.so" ]; then
+  "$ANDROID_AR" rcs "$SYSROOT/lib/libcutils.a"
+  "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libcutils.so -x c - -o "$SYSROOT/lib/libcutils.so" <<'EOF'
+#include <cutils/native_handle.h>
+void __android_cutils_stub(void) {}
+EOF
+  cp -f "$SYSROOT/lib/libcutils.a" "$SYSROOT/lib/libcutils.so" "$SYSROOT/lib/aarch64-linux-android/"
+fi
+
+if [ ! -f "$SYSROOT/lib/pkgconfig/cutils.pc" ]; then
+  cat <<EOF > "$SYSROOT/lib/pkgconfig/cutils.pc"
+prefix=$SYSROOT
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: cutils
+Description: Android libcutils library for cross-build
+Version: 1.0
+Libs: -L\${libdir} -lcutils
+Cflags: -I\${includedir}
+EOF
+fi
+sync_pc_files
+
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
 
 cat <<EOF > "$PKG_WRAPPER"
@@ -503,12 +561,7 @@ git clone --depth 1 https://gitlab.freedesktop.org/mesa/drm.git /tmp/libdrm-src
   -Dvalgrind=disabled \
   -Dtests=false
 ninja -C /tmp/build-libdrm install
-
-sync_pc_files() {
-  mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
-  cp -rn "$SYSROOT/lib/pkgconfig/"*.pc "$SYSROOT/lib/aarch64-linux-android/pkgconfig/" 2>/dev/null || true
-  cp -rn "$SYSROOT/share/pkgconfig/"*.pc "$SYSROOT/lib/aarch64-linux-android/pkgconfig/" 2>/dev/null || true
-}
+sync_pc_files
 
 build_autotools_dep() {
   local name="$1"
@@ -606,4 +659,7 @@ mkdir -p dist
 rm -f dist/*
 find build-android -name "libvulkan_panfrost.so" -exec cp {} dist/ \;
 find build-android -name "*panfrost*icd*.json" -exec cp {} dist/ \;
+if [ -n "$MAPPER4_PREBUILT_DIR" ] && [ -d "$MAPPER4_PREBUILT_DIR/lib" ]; then
+  cp -rn "$MAPPER4_PREBUILT_DIR/lib/"*.so* dist/ 2>/dev/null || true
+fi
 ls -lh dist/
