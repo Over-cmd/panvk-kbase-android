@@ -371,8 +371,7 @@ static inline int native_handle_delete(native_handle_t* h) {
 EOF
 
 # Fallback <vndk/hardware_buffer.h> wrapping NDK <android/hardware_buffer.h>
-if [ ! -f "$SYSROOT/include/vndk/hardware_buffer.h" ]; then
-  cat <<'EOF' > "$SYSROOT/include/vndk/hardware_buffer.h"
+cat <<'EOF' > "$SYSROOT/include/vndk/hardware_buffer.h"
 #ifndef _ANDROID_VNDK_HARDWARE_BUFFER_COMPAT_H
 #define _ANDROID_VNDK_HARDWARE_BUFFER_COMPAT_H
 
@@ -384,6 +383,15 @@ if [ ! -f "$SYSROOT/include/vndk/hardware_buffer.h" ]; then
 extern "C" {
 #endif
 
+#ifndef AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM
+#define AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM 5
+#endif
+#ifndef AHARDWAREBUFFER_FORMAT_Y8
+#define AHARDWAREBUFFER_FORMAT_Y8 0x20203859
+#endif
+#ifndef AHARDWAREBUFFER_FORMAT_Y16
+#define AHARDWAREBUFFER_FORMAT_Y16 0x20363159
+#endif
 #ifndef AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420
 #define AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420 0x23
 #endif
@@ -394,23 +402,19 @@ extern "C" {
 #define AHARDWAREBUFFER_FORMAT_YV12 0x32315659
 #endif
 
-static inline int AHardwareBuffer_from_native_handle(
-    const struct AHardwareBuffer_Desc *desc,
-    const native_handle_t *handle,
-    AHardwareBuffer **outBuffer) {
-    (void)desc;
-    (void)handle;
-    if (outBuffer) {
-        *outBuffer = NULL;
-    }
-    return -1;
-}
+enum {
+    AHARDWAREBUFFER_CREATE_FROM_HANDLE_METHOD_REGISTER = 1,
+    AHARDWAREBUFFER_CREATE_FROM_HANDLE_METHOD_CLONE = 2,
+};
 
-static inline const native_handle_t *AHardwareBuffer_to_native_handle(
-    const AHardwareBuffer *buffer) {
-    (void)buffer;
-    return NULL;
-}
+const native_handle_t *AHardwareBuffer_getNativeHandle(
+    const AHardwareBuffer *buffer);
+
+int AHardwareBuffer_createFromHandle(
+    const AHardwareBuffer_Desc *desc,
+    const native_handle_t *handle,
+    int32_t method,
+    AHardwareBuffer **outBuffer);
 
 #ifdef __cplusplus
 }
@@ -418,7 +422,6 @@ static inline const native_handle_t *AHardwareBuffer_to_native_handle(
 
 #endif
 EOF
-fi
 
 # Android NDK lacks libsync's sync_wait() and sync_merge(); provide compatibility in <sync.h>
 cat <<'EOF' > "$SYSROOT/include/sync.h"
@@ -1202,21 +1205,36 @@ Cflags: -I\${includedir}
 EOF
 fi
 
-# Android NDK includes libnativewindow in sysroot, but lacks nativewindow.pc for pkg-config
-if [ ! -f "$SYSROOT/lib/pkgconfig/nativewindow.pc" ]; then
-  cat <<EOF > "$SYSROOT/lib/pkgconfig/nativewindow.pc"
-prefix=$TOOLCHAIN/sysroot/usr
+# Provide libnativewindow VNDK symbol stubs (AHardwareBuffer_getNativeHandle / createFromHandle) + nativewindow.pc
+"$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libnativewindow.so -x c - -o "$SYSROOT/lib/libnativewindow.so" <<'EOF'
+#include <vndk/hardware_buffer.h>
+const native_handle_t *AHardwareBuffer_getNativeHandle(const AHardwareBuffer *buffer) {
+    (void)buffer;
+    return 0;
+}
+int AHardwareBuffer_createFromHandle(const AHardwareBuffer_Desc *desc,
+                                     const native_handle_t *handle,
+                                     int32_t method,
+                                     AHardwareBuffer **outBuffer) {
+    (void)desc; (void)handle; (void)method;
+    if (outBuffer) *outBuffer = 0;
+    return -1;
+}
+EOF
+cp -f "$SYSROOT/lib/libnativewindow.so" "$SYSROOT/lib/aarch64-linux-android/"
+
+cat <<EOF > "$SYSROOT/lib/pkgconfig/nativewindow.pc"
+prefix=$SYSROOT
 exec_prefix=\${prefix}
-libdir=\${exec_prefix}/lib/aarch64-linux-android/${API}
-includedir=\${prefix}/include
+libdir=\${exec_prefix}/lib
+includedir=$TOOLCHAIN/sysroot/usr/include
 
 Name: nativewindow
-Description: Android NDK libnativewindow pkg-config descriptor
+Description: Android libnativewindow with VNDK symbols for cross-build
 Version: ${API}
-Libs: -L\${libdir} -lnativewindow
-Cflags: -I\${includedir}
+Libs: -L\${libdir} -L$TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${API} -lnativewindow
+Cflags: -I$SYSROOT/include -I\${includedir}
 EOF
-fi
 
 sync_pc_files
 
