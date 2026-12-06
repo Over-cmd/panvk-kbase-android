@@ -588,6 +588,22 @@ Cflags: -I\${includedir}
 EOF
 fi
 
+# Android NDK includes liblog in sysroot, but lacks log.pc for pkg-config
+if [ ! -f "$SYSROOT/lib/pkgconfig/log.pc" ]; then
+  cat <<EOF > "$SYSROOT/lib/pkgconfig/log.pc"
+prefix=$TOOLCHAIN/sysroot/usr
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib/aarch64-linux-android/${API}
+includedir=\${prefix}/include
+
+Name: log
+Description: Android NDK liblog pkg-config descriptor
+Version: ${API}
+Libs: -L\${libdir} -llog
+Cflags: -I\${includedir}
+EOF
+fi
+
 sync_pc_files
 
 TARGET_PC_DIRS="$SYSROOT/lib/aarch64-linux-android/pkgconfig:$SYSROOT/lib/pkgconfig:$SYSROOT/share/pkgconfig"
