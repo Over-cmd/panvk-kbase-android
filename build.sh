@@ -466,9 +466,9 @@ export PKG_CONFIG_LIBDIR="$TARGET_PC_DIRS"
 export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
 export ACLOCAL_PATH="$SYSROOT/share/aclocal:/usr/share/aclocal"
 export ACLOCAL="aclocal -I $SYSROOT/share/aclocal -I /usr/share/aclocal"
-export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
-export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
-export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include"
+export CPPFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -DPANVK_GRALLOC_HIDL_MAPPER4"
+export CFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -DPANVK_GRALLOC_HIDL_MAPPER4"
+export CXXFLAGS="--sysroot=$TOOLCHAIN/sysroot -I$SYSROOT/include -DPANVK_GRALLOC_HIDL_MAPPER4"
 export LDFLAGS="--sysroot=$TOOLCHAIN/sysroot -L$SYSROOT/lib -llog"
 
 cat <<EOF > "$CROSS_FILE"
@@ -480,8 +480,8 @@ strip = '$STRIP'
 pkg-config = '$PKG_WRAPPER'
 
 [built-in options]
-c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
-cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include']
+c_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
+cpp_args = ['--sysroot=$TOOLCHAIN/sysroot', '-I$SYSROOT/include', '-DPANVK_GRALLOC_HIDL_MAPPER4']
 c_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-llog']
 cpp_link_args = ['--sysroot=$TOOLCHAIN/sysroot', '-L$SYSROOT/lib', '-llog']
 
