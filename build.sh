@@ -575,7 +575,7 @@ rm -rf build-android
   --cross-file "$CROSS_FILE" \
   -Dbuildtype=release \
   -Dplatforms="$PLATFORMS" \
-  -Dandroid-stub=true \
+  -Dandroid-stub=false \
   -Dandroid-strict=false \
   -Dandroid-libbacktrace=disabled \
   -Dplatform-sdk-version="$API" \
