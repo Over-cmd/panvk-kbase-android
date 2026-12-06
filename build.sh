@@ -452,7 +452,7 @@ static inline int sync_merge(const char *name, int fd1, int fd2) {
 #endif
 EOF
 
-# Install real prebuilt IMapper4 / HIDL / Gralloc4 / AIDL / cutils / hardware headers & libs if provided
+# Install real prebuilt IMapper4 / HIDL / Gralloc4 / AIDL / cutils / hardware / sync headers & libs if provided
 if [ -n "$MAPPER4_PREBUILT_URL" ] && [ -z "$MAPPER4_PREBUILT_DIR" ]; then
   echo "==> Downloading IMapper4 prebuilt bundle from $MAPPER4_PREBUILT_URL..."
   MAPPER4_PREBUILT_DIR="/tmp/mapper4-prebuilt"
@@ -600,6 +600,31 @@ Name: log
 Description: Android NDK liblog pkg-config descriptor
 Version: ${API}
 Libs: -L\${libdir} -llog
+Cflags: -I\${includedir}
+EOF
+fi
+
+# Fallback libsync stub + .pc ONLY if libsync.so is not already provided in $SYSROOT/lib
+if [ ! -e "$SYSROOT/lib/libsync.so" ]; then
+  "$ANDROID_AR" rcs "$SYSROOT/lib/libsync.a"
+  "$ANDROID_CC" --sysroot="$TOOLCHAIN/sysroot" -I"$SYSROOT/include" -shared -Wl,-soname,libsync.so -x c - -o "$SYSROOT/lib/libsync.so" <<'EOF'
+#include <sync.h>
+void __android_sync_compat_anchor(void) {}
+EOF
+  cp -f "$SYSROOT/lib/libsync.a" "$SYSROOT/lib/libsync.so" "$SYSROOT/lib/aarch64-linux-android/"
+fi
+
+if [ ! -f "$SYSROOT/lib/pkgconfig/sync.pc" ]; then
+  cat <<EOF > "$SYSROOT/lib/pkgconfig/sync.pc"
+prefix=$SYSROOT
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: sync
+Description: Android libsync compatibility library for cross-build
+Version: 1.0
+Libs: -L\${libdir} -lsync
 Cflags: -I\${includedir}
 EOF
 fi
