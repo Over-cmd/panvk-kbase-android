@@ -636,6 +636,8 @@ extern "C" {
 #define HARDWARE_MODULE_TAG 0x48574d54
 #define HARDWARE_DEVICE_TAG 0x48574454
 #define MAKE_HARDWARE_MODULE_ID(maj, min) (((maj) << 8) | ((min) & 0xff))
+#define HARDWARE_MODULE_API_VERSION(maj, min) ((((maj) & 0xff) << 8) | ((min) & 0xff))
+#define HARDWARE_DEVICE_API_VERSION(maj, min) ((((maj) & 0xff) << 8) | ((min) & 0xff))
 
 struct hw_module_t;
 struct hw_device_t;
