@@ -212,7 +212,7 @@ env -i \
 
 export PATH="/tmp/build-host/src/compiler/clc:/tmp/build-host/src/compiler/spirv:/tmp/build-host/src/panfrost/clc:$HOST_PATH"
 
-mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils" "$SYSROOT/include/hardware"
+mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share/pkgconfig" "$SYSROOT/share/aclocal" "$SYSROOT/include" "$SYSROOT/include/cutils" "$SYSROOT/include/hardware" "$SYSROOT/include/system"
 
 sync_pc_files() {
   mkdir -p "$SYSROOT/lib/aarch64-linux-android/pkgconfig"
@@ -501,6 +501,115 @@ Cflags: -I\${includedir}
 EOF
 fi
 
+# Fallback <system/graphics.h> with HAL_PIXEL_FORMAT_* constants required by u_gralloc_internal.c
+if [ ! -f "$SYSROOT/include/system/graphics.h" ]; then
+  cat <<'EOF' > "$SYSROOT/include/system/graphics.h"
+#ifndef _ANDROID_SYSTEM_GRAPHICS_COMPAT_H
+#define _ANDROID_SYSTEM_GRAPHICS_COMPAT_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    HAL_PIXEL_FORMAT_RGBA_8888          = 1,
+    HAL_PIXEL_FORMAT_RGBX_8888          = 2,
+    HAL_PIXEL_FORMAT_RGB_888            = 3,
+    HAL_PIXEL_FORMAT_RGB_565            = 4,
+    HAL_PIXEL_FORMAT_BGRA_8888          = 5,
+    HAL_PIXEL_FORMAT_RGBA_5551          = 6,
+    HAL_PIXEL_FORMAT_RGBA_4444          = 7,
+    HAL_PIXEL_FORMAT_RGBA_1010102       = 0x2b,
+    HAL_PIXEL_FORMAT_RGBA_FP16          = 0x16,
+    HAL_PIXEL_FORMAT_RGBA_16161616      = 0x3a,
+    HAL_PIXEL_FORMAT_R_8                = 0x38,
+    HAL_PIXEL_FORMAT_RG_88              = 0x39,
+    HAL_PIXEL_FORMAT_BLOB               = 0x22,
+    HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED = 0x22,
+    HAL_PIXEL_FORMAT_YCBCR_420_888      = 0x23,
+    HAL_PIXEL_FORMAT_YCBCR_422_888      = 0x27,
+    HAL_PIXEL_FORMAT_YCBCR_444_888      = 0x28,
+    HAL_PIXEL_FORMAT_FLEX_RGB_888       = 0x29,
+    HAL_PIXEL_FORMAT_FLEX_RGBA_8888     = 0x2a,
+    HAL_PIXEL_FORMAT_YCBCR_422_SP       = 0x10,
+    HAL_PIXEL_FORMAT_YCRCB_420_SP       = 0x11,
+    HAL_PIXEL_FORMAT_YCBCR_422_I        = 0x14,
+    HAL_PIXEL_FORMAT_YCBCR_P010         = 0x36,
+    HAL_PIXEL_FORMAT_YCBCR_420_P010     = 0x36,
+    HAL_PIXEL_FORMAT_Y16                = 0x20363159,
+    HAL_PIXEL_FORMAT_Y8                 = 0x20203859,
+    HAL_PIXEL_FORMAT_RAW16              = 0x20,
+    HAL_PIXEL_FORMAT_RAW12              = 0x25,
+    HAL_PIXEL_FORMAT_RAW10              = 0x26,
+    HAL_PIXEL_FORMAT_RAW_OPAQUE         = 0x24,
+    HAL_PIXEL_FORMAT_DEPTH_16           = 0x30,
+    HAL_PIXEL_FORMAT_DEPTH_24           = 0x31,
+    HAL_PIXEL_FORMAT_DEPTH_24_STENCIL_8 = 0x2d,
+    HAL_PIXEL_FORMAT_DEPTH_32F          = 0x32,
+    HAL_PIXEL_FORMAT_DEPTH_32F_STENCIL_8 = 0x33,
+    HAL_PIXEL_FORMAT_STENCIL_8          = 0x35,
+} android_pixel_format_t;
+
+typedef enum {
+    HAL_DATASPACE_UNKNOWN               = 0x0,
+    HAL_DATASPACE_SRGB                  = 0x08c10000,
+    HAL_DATASPACE_V0_SRGB               = 0x08c10000,
+    HAL_DATASPACE_V0_SCRGB              = 0x04010000,
+    HAL_DATASPACE_DISPLAY_P3            = 0x08c20000,
+    HAL_DATASPACE_V0_P3                 = 0x08c20000,
+    HAL_DATASPACE_JFIF                  = 0x08c10000,
+    HAL_DATASPACE_BT601_525             = 0x09020000,
+    HAL_DATASPACE_BT601_625             = 0x09040000,
+    HAL_DATASPACE_BT709                 = 0x09010000,
+    HAL_DATASPACE_BT2020                = 0x09060000,
+    HAL_DATASPACE_BT2020_PQ             = 0x0a860000,
+    HAL_DATASPACE_BT2020_HLG            = 0x0b060000,
+} android_dataspace_t;
+
+typedef enum {
+    HAL_COLOR_MODE_NATIVE               = 0,
+    HAL_COLOR_MODE_STANDARD_BT601_625   = 1,
+    HAL_COLOR_MODE_STANDARD_BT601_525   = 2,
+    HAL_COLOR_MODE_STANDARD_BT709       = 3,
+    HAL_COLOR_MODE_STANDARD_BT2020      = 4,
+    HAL_COLOR_MODE_STANDARD_BT2020_CONSTANT_LUMINANCE = 5,
+    HAL_COLOR_MODE_STANDARD_BT470M      = 6,
+    HAL_COLOR_MODE_STANDARD_FILM        = 7,
+    HAL_COLOR_MODE_LIMITED_BT601_625    = 8,
+    HAL_COLOR_MODE_LIMITED_BT601_525    = 9,
+    HAL_COLOR_MODE_LIMITED_BT709        = 10,
+    HAL_COLOR_MODE_SRGB                 = 7,
+    HAL_COLOR_MODE_DISPLAY_P3           = 9,
+} android_color_mode_t;
+
+typedef enum {
+    HAL_RENDER_INTENT_COLORIMETRIC      = 0,
+    HAL_RENDER_INTENT_ENHANCE           = 1,
+    HAL_RENDER_INTENT_TONE_MAP_SRGB     = 2,
+    HAL_RENDER_INTENT_TONE_MAP_DISPLAY_P3 = 3,
+    HAL_RENDER_INTENT_TONE_MAP_ENHANCE  = 4,
+} android_render_intent_t;
+
+typedef struct android_ycbcr {
+    void *y;
+    void *cb;
+    void *cr;
+    size_t ystride;
+    size_t cstride;
+    size_t chroma_step;
+    uint32_t reserved[8];
+} android_ycbcr_t;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+EOF
+fi
+
 # Fallback libhardware header + stub + .pc ONLY if not already provided in $SYSROOT
 if [ ! -f "$SYSROOT/include/hardware/hardware.h" ]; then
   cat <<'EOF' > "$SYSROOT/include/hardware/hardware.h"
@@ -571,6 +680,7 @@ if [ ! -f "$SYSROOT/include/hardware/gralloc.h" ]; then
 #define _ANDROID_HARDWARE_GRALLOC_COMPAT_H
 
 #include <stdint.h>
+#include <system/graphics.h>
 #include <hardware/hardware.h>
 #include <cutils/native_handle.h>
 
