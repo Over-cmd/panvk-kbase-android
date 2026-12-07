@@ -164,6 +164,20 @@ jobs:
           grep -rn --color=never "transformFeedback\|TRANSFORM_FEEDBACK" \
             /tmp/mesa-build/src/panfrost/vulkan/ || echo "No matches found in panfrost/vulkan"
 
+      - name: Inspect PanVK features and P23 report logic
+        run: |
+          echo "=== 1. Features en panvk_vX_physical_device.c ==="
+          grep -rn --color=never -E "robustImageAccess2|textureCompressionBC|transformFeedback|geometryStreams|transformFeedbackQueries|pipelineStatisticsQuery|vertexPipelineStoresAndAtomics|sparseBinding|sparseResidency" \
+            /tmp/mesa-build/src/panfrost/vulkan/ || true
+
+          echo "=== 2. Menciones en patches/ y docs/ ==="
+          grep -rn --color=never -E "robustImageAccess2|textureCompressionBC|transformFeedback|pipelineStatisticsQuery|vertexPipelineStoresAndAtomics|sparseBinding|P22|P23" \
+            ./patches/ ./docs/ 2>/dev/null || true
+
+          echo "=== 3. Script que genera P23 / NEXT_SINGLE_BLOCKER ==="
+          grep -rn --color=never -E "NEXT_SINGLE_BLOCKER|P23_EXIT|robustImageAccess2|textureCompressionBC" \
+            ./scripts/ 2>/dev/null || true
+
       - name: Build, validate and package for Android
         env:
           MESA: /tmp/mesa-build
