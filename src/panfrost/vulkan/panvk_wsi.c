@@ -993,6 +993,39 @@ panvk_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *pPresentInfo)
    return result;
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL
+panvk_CreateSwapchainKHR(VkDevice device,
+                         const VkSwapchainCreateInfoKHR *pCreateInfo,
+                         const VkAllocationCallbacks *pAllocator,
+                         VkSwapchainKHR *pSwapchain)
+{
+   fprintf(stderr, "[PANVK_DBG] panvk_CreateSwapchainKHR enter fmt=%d %ux%u min=%u mode=%d\n",
+           pCreateInfo->imageFormat, pCreateInfo->imageExtent.width,
+           pCreateInfo->imageExtent.height, pCreateInfo->minImageCount,
+           pCreateInfo->presentMode);
+   fflush(stderr);
+   VkResult r = wsi_CreateSwapchainKHR(device, pCreateInfo, pAllocator,
+                                       pSwapchain);
+   fprintf(stderr, "[PANVK_DBG] panvk_CreateSwapchainKHR exit rc=%d\n", r);
+   fflush(stderr);
+   return r;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+panvk_AcquireNextImageKHR(VkDevice device, VkSwapchainKHR swapchain,
+                          uint64_t timeout, VkSemaphore semaphore,
+                          VkFence fence, uint32_t *pImageIndex)
+{
+   fprintf(stderr, "[PANVK_DBG] panvk_AcquireNextImageKHR enter sc=%p\n",
+           (void *)(uintptr_t)swapchain);
+   fflush(stderr);
+   VkResult r = wsi_AcquireNextImageKHR(device, swapchain, timeout,
+                                        semaphore, fence, pImageIndex);
+   fprintf(stderr, "[PANVK_DBG] panvk_AcquireNextImageKHR exit rc=%d\n", r);
+   fflush(stderr);
+   return r;
+}
+
 VKAPI_ATTR void VKAPI_CALL
 panvk_DestroySwapchainKHR(VkDevice device, VkSwapchainKHR swapchain,
                           const VkAllocationCallbacks *pAllocator)
