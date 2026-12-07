@@ -776,8 +776,9 @@ panvk_wsi_init(struct panvk_physical_device *physical_device)
 
    physical_device->vk.wsi_device = &physical_device->wsi_device;
 
-      mesa_logi("panvk-wsi: build=2026-12-07a uses_kbase=%d kbase_dmabuf=%d sw=%d",
-             uses_kbase, kbase_dmabuf, physical_device->wsi_device.sw);
+   fprintf(stderr, "[PANVK_DBG] panvk-wsi build=2026-12-07a uses_kbase=%d kbase_dmabuf=%d sw=%d\n",
+           uses_kbase, kbase_dmabuf, physical_device->wsi_device.sw);
+   fflush(stderr);
 
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
    physical_device->wsi_device.wsi[VK_ICD_WSI_PLATFORM_ANDROID] = &panvk_android_wsi_interface;
@@ -1026,12 +1027,14 @@ VKAPI_ATTR VkResult VKAPI_CALL
 panvk_AcquireImageANDROID(VkDevice device, VkImage image, int nativeFenceFd,
                           VkSemaphore semaphore, VkFence fence)
 {
-   mesa_logi("panvk-wsi: AcquireImageANDROID enter fd=%d sem=%p fence=%p",
-             nativeFenceFd, (void *)(uintptr_t)semaphore,
-             (void *)(uintptr_t)fence);
+   fprintf(stderr, "[PANVK_DBG] AcquireImageANDROID enter fd=%d sem=%p fence=%p\n",
+           nativeFenceFd, (void *)(uintptr_t)semaphore,
+           (void *)(uintptr_t)fence);
+   fflush(stderr);
    VkResult r = vk_common_AcquireImageANDROID(device, image, nativeFenceFd,
                                               semaphore, fence);
-   mesa_logi("panvk-wsi: AcquireImageANDROID exit rc=%d", r);
+   fprintf(stderr, "[PANVK_DBG] AcquireImageANDROID exit rc=%d\n", r);
+   fflush(stderr);
    return r;
 }
 #endif
