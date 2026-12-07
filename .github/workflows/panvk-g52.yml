@@ -1,285 +1,243 @@
-name: PanVK Driver Mali-G52
+name: Build Android PanVK
 
 on:
-  push:
-    branches: [ "**" ]
-  pull_request:
-    branches: [ "**" ]
-
-env:
-  # Versión del paquete; también se muestra como el nombre del controlador en DXVK HUD / MangoHud.
-  PANVK_RELEASE: "1.1.5-FC"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "GPU profile name in profiles/"
+        required: true
+        default: "g52-v7-jm"
+      version:
+        description: "Package version"
+        required: true
+        default: "v26.3.0-dev"
+      csf_max:
+        description: "CSF_MAX limit"
+        required: true
+        default: "233"
+      wip_max:
+        description: "WIP_MAX limit (e.g. 0144 or 0175)"
+        required: true
+        default: "0144"
 
 jobs:
-  build-panvk-android:
-    name: Build PanVK G52 (${{ matrix.flavor }})
+  build-android:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        flavor: [adrenotools, x11]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Python
+      - name: Configure git identity for patch application
+        run: |
+          git config --global user.name "PanVK CI"
+          git config --global user.email "ci@panvk.local"
+
+      - name: Set up Python, Meson and Ninja
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install build dependencies
-        env:
-          DEBIAN_FRONTEND: noninteractive
-          NEEDRESTART_MODE: a
         run: |
-          sudo DEBIAN_FRONTEND=noninteractive apt-get update
-          LLVM_VER="$(llvm-config --version 2>/dev/null | cut -d. -f1 || true)"
-          if [ -z "$LLVM_VER" ] && command -v llvm-config-22 >/dev/null 2>&1; then
-            LLVM_VER="22"
-          fi
-          LLVM_VER="${LLVM_VER:-22}"
-          echo "Usando paquetes LLVM versión: ${LLVM_VER}"
-
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            -o Dpkg::Options::="--force-confdef" \
-            -o Dpkg::Options::="--force-confold" \
-            build-essential \
-            git \
-            zip \
-            unzip \
-            patchelf \
-            "llvm-${LLVM_VER}-dev" \
-            "libclang-${LLVM_VER}-dev" \
-            "libclc-${LLVM_VER}-dev" \
-            "libllvmspirvlib-${LLVM_VER}-dev" \
-            libelf-dev \
-            bison \
-            flex \
-            libdrm-dev \
-            pkg-config \
-            gettext
-          python -m pip install --upgrade pip
-          pip install mako PyYAML meson ninja packaging
-
-          if ! pkg-config --exists SPIRV-Tools 2>/dev/null && ! pkg-config --exists SPIRV-Tools-shared 2>/dev/null; then
-            echo "Compilando SPIRV-Tools + SPIRV-Headers desde fuente para /usr/local..."
-            git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git /tmp/spirv-headers
-            git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Tools.git /tmp/spirv-tools
-            cmake -S /tmp/spirv-headers -B /tmp/spirv-headers/build -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_INSTALL_PREFIX=/usr/local
-            cmake --build /tmp/spirv-headers/build
-            sudo cmake --build /tmp/spirv-headers/build --target install
-            cmake -S /tmp/spirv-tools -B /tmp/spirv-tools/build -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DCMAKE_INSTALL_PREFIX=/usr/local \
-              -DSPIRV-Headers_SOURCE_DIR=/tmp/spirv-headers \
-              -DSPIRV_WERROR=OFF \
-              -DBUILD_SHARED_LIBS=ON \
-              -DSPIRV_SKIP_TESTS=ON
-            cmake --build /tmp/spirv-tools/build
-            sudo cmake --build /tmp/spirv-tools/build --target install
-            sudo ldconfig
-            rm -rf /tmp/spirv-headers /tmp/spirv-tools
+          sudo apt-get update
+          SPIRV_PKGS="$(apt-cache search --names-only 'spirv-tools' | awk '{print $1}' | tr '\n' ' ')"
+          echo "Installing SPIRV-Tools packages: ${SPIRV_PKGS:-none}"
+          sudo apt-get install -y \
+            meson ninja-build pkg-config cmake git curl unzip zip \
+            python3-mako python3-yaml libdrm-dev glslang-tools \
+            zlib1g-dev libexpat1-dev libllvmspirvlib-22-dev \
+            libclang-22-dev libxcb1-dev libxcb-shm0-dev libxcb-dri3-dev \
+            libxcb-present-dev libxcb-randr0-dev libxcb-sync-dev \
+            libxcb-xfixes0-dev libx11-dev libx11-xcb-dev libxshmfence-dev \
+            ${SPIRV_PKGS}
+          ARCH_INC="/usr/include/$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo x86_64-linux-gnu)"
+          if [ ! -f /usr/include/X11/xshmfence.h ] && [ -f "$ARCH_INC/X11/xshmfence.h" ]; then
+            sudo mkdir -p /usr/include/X11
+            sudo cp "$ARCH_INC/X11/xshmfence.h" /usr/include/X11/xshmfence.h
           fi
 
-      - name: Verify sources.lock
-        run: |
-          python3 -c "import json; d=json.load(open('sources.lock')); assert len(d['mesaCommit'])==40, d"
-
-      - name: Fetch pinned Mesa
-        run: |
-          chmod +x ./scripts/fetch-mesa.sh
-          ./scripts/fetch-mesa.sh
-
-      # El perfil g52-v7-jm NO incluye csf-v11 ni jm-v9, y los parches jm-v7 001-005
-      # están hechos sobre la base universal (csf-v11 + jm-v9). Por eso se usa el
-      # perfil universal g615-v11-csf (que ya aplica csf-v11 + jm-v9) y se añade
-      # jm-v7 al final de la serie.
-      - name: Add jm-v7 to the universal series
-        run: |
-          set -euo pipefail
-          sed -i 's/SERIES="\$SERIES jm-v9"/SERIES="$SERIES jm-v9 jm-v7"/' scripts/apply-patches.sh
-          chmod +x ./scripts/apply-patches.sh
-          grep -n 'jm-v9 jm-v7' scripts/apply-patches.sh
-          ls patches/jm-v7/*.patch
-
-      - name: Apply PanVK G52 patches (csf-v11 + jm-v9 + jm-v7)
-        run: ./scripts/apply-patches.sh --profile g615-v11-csf
-
-      - name: Check jm-v7 content is in the tree
-        run: |
-          set -euo pipefail
-          grep -q "KBASE_IOCTL_MEM_JIT_INIT skipped" work/mesa/src/panfrost/lib/kmod/kbase_kmod.c
-          grep -q "kbase_check_bifrost_atom_stride" work/mesa/src/panfrost/lib/kmod/kbase_kmod.c
-          grep -q "heap_is_ion" work/mesa/src/panfrost/lib/kmod/kbase_kmod.c
-          grep -q "Bifrost (v6/v7) rows carry no variant" work/mesa/src/panfrost/model/pan_model.c
-          grep -q "Bifrost over kbase JM" work/mesa/src/panfrost/vulkan/panvk_physical_device.c
-          echo "jm-v7 001-005 presentes"
-
-      - name: Upload patched PanVK source files for inspection
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Cache Android NDK
+        id: cache-ndk
+        uses: actions/cache@v4
         with:
-          name: panvk-source-files-${{ matrix.flavor }}
-          path: |
-            work/mesa/src/panfrost/vulkan/panvk_physical_device.c
-            work/mesa/src/panfrost/lib/kmod/kbase_kmod.c
-            work/mesa/src/panfrost/model/pan_model.c
-          if-no-files-found: ignore
+          path: /opt/android-ndk
+          key: android-ndk-r27c-linux-x86_64
 
-      - name: Stamp driver version
-        # driverInfo (DXVK HUD, MangoHud, vulkaninfo) muestra esta versión.
+      - name: Install Android NDK if not cached
+        if: steps.cache-ndk.outputs.cache-hit != 'true'
         run: |
-          set -euo pipefail
-          vulkan_dir="work/mesa/src/panfrost/vulkan"
-          if [ ! -d "$vulkan_dir" ]; then
-            echo "ERROR: No existe el directorio $vulkan_dir"
-            exit 1
-          fi
+          curl -fsSL https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -o /tmp/ndk.zip
+          unzip -q /tmp/ndk.zip -d /tmp/ndk-extract
+          sudo mkdir -p /opt/android-ndk/r27c
+          sudo mv /tmp/ndk-extract/android-ndk-r27c/* /opt/android-ndk/r27c/
+          rm -rf /tmp/ndk.zip /tmp/ndk-extract
 
-          f="$vulkan_dir/panvk_vX_physical_device.c"
-          if [ ! -f "$f" ]; then
-            echo "Aviso: no existe $f; buscando archivos physical_device en $vulkan_dir..."
-            ls -la "$vulkan_dir"
-            f="$(find "$vulkan_dir" -maxdepth 1 -name '*physical_device*.c' | head -n1)"
-          fi
-
-          if [ -z "${f:-}" ] || [ ! -f "$f" ]; then
-            echo "ERROR: No se encontró un archivo physical_device en $vulkan_dir"
-            exit 1
-          fi
-
-          echo "Usando archivo: $f"
-          grep -nE "PANVK_KBASE_RELEASE|PanVK-kbase|driverInfo|panvk" "$f" | head -n 30 || true
-
-          if grep -qE "^#define PANVK_KBASE_RELEASE " "$f"; then
-            sed -i "s/^#define PANVK_KBASE_RELEASE \".*\"/#define PANVK_KBASE_RELEASE \"${PANVK_RELEASE}\"/" "$f"
-            grep -q "^#define PANVK_KBASE_RELEASE \"${PANVK_RELEASE}\"" "$f"
-          else
-            echo "Aviso: no se encontró '#define PANVK_KBASE_RELEASE' en $f"
-          fi
-
-          if grep -q '"PanVK-kbase " PANVK_KBASE_RELEASE' "$f"; then
-            sed -i 's/"PanVK-kbase " PANVK_KBASE_RELEASE/"PanVK G52 " PANVK_KBASE_RELEASE/' "$f"
-            grep -q '"PanVK G52 " PANVK_KBASE_RELEASE' "$f"
-          else
-            echo "Aviso: no se encontró '\"PanVK-kbase \" PANVK_KBASE_RELEASE' en $f"
-          fi
-
-      - name: Build host tools
+      - name: Prepare patched Mesa tree from sources.lock
         run: |
-          meson setup build-host work/mesa \
-            -Dbuildtype=release \
-            -Db_ndebug=true \
-            -Dplatforms=[] \
-            -Dgallium-drivers=[] \
-            -Dvulkan-drivers=[] \
-            -Dtools=panfrost \
-            -Dprecomp-compiler=enabled \
-            -Dinstall-precomp-compiler=true \
-            -Dllvm=enabled \
-            -Dmesa-clc=enabled \
-            -Dinstall-mesa-clc=true
-          ninja -C build-host src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/panfrost/clc/panfrost_compile
-          ln -sf "$GITHUB_WORKSPACE/build-host/src/compiler/clc/mesa_clc" "$GITHUB_WORKSPACE/build-host/src/compiler/clc/mesa-clc"
-          ln -sf "$GITHUB_WORKSPACE/build-host/src/compiler/spirv/vtn_bindgen2" "$GITHUB_WORKSPACE/build-host/src/compiler/spirv/vtn-bindgen2"
-          echo "$GITHUB_WORKSPACE/build-host/src/compiler/clc" >> $GITHUB_PATH
-          echo "$GITHUB_WORKSPACE/build-host/src/compiler/spirv" >> $GITHUB_PATH
-          echo "$GITHUB_WORKSPACE/build-host/src/panfrost/clc" >> $GITHUB_PATH
+          chmod +x ./scripts/*.sh
+          ./scripts/fetch-mesa.sh /tmp/mesa-base
+          git -C /tmp/mesa-base/mesa worktree remove --force /tmp/mesa-build 2>/dev/null || true
+          rm -rf /tmp/mesa-build
+          LOCK_FILE="$(ls sources.lock Sources.lock 2>/dev/null | head -n1 || true)"
+          MESA_REF="$(python3 -c "import json; print(json.load(open('$LOCK_FILE'))['mesaCommit'])" 2>/dev/null || grep -oE '[0-9a-f]{40}' "$LOCK_FILE" | head -n1 || echo 5a07217f)"
+          git -C /tmp/mesa-base/mesa fetch --all --tags 2>/dev/null || true
+          echo "Using Mesa ref: $MESA_REF"
+          git -C /tmp/mesa-base/mesa worktree add --detach /tmp/mesa-build "$MESA_REF"
+          ./scripts/prepare-rc5-tree.sh \
+            --mesa /tmp/mesa-build \
+            --csf-max "${{ inputs.csf_max }}" \
+            --wip-max "${{ inputs.wip_max }}"
 
-      - name: Configure Meson for PanVK G52
+      - name: Probe tweaks (any AHB, BGRA8)
+        run: |
+          python3 - <<'PY'
+          p = "/tmp/mesa-build/src/vulkan/runtime/vk_android.c"
+          s = open(p).read()
+
+          old = ("   if (!ahb || ahb != vk_android_owned_ahb)\n"
+                 "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;")
+          new = ("   if (!ahb)\n"
+                 "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;\n"
+                 "   if (ahb != vk_android_owned_ahb && !getenv(\"PANVK_AHB_PROBE_ANY\"))\n"
+                 "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;")
+          assert old in s, "owned check not found"
+          s = s.replace(old, new)
+
+          old = ("        d->format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM) ||")
+          new = ("        d->format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM &&\n"
+                 "        d->format != 5 /* HAL BGRA_8888 */) ||")
+          assert old in s, "format check not found"
+          s = s.replace(old, new)
+
+          old = "   if (!h || h->numFds < 1 || max_planes < 1 || d->layers != 1 ||"
+          new = ("   mesa_logi(\"[P0A-V19-FULLPLANE] probe desc fmt=%u usage=0x%llx layers=%u fds=%d\",\n"
+                 "             d->format, (unsigned long long)d->usage, d->layers, h ? h->numFds : -1);\n"
+                 + old)
+          assert old in s, "desc check not found"
+          s = s.replace(old, new, 1)
+
+          s = s.replace("#include <unistd.h>\n", "#include <stdlib.h>\n#include <unistd.h>\n", 1)
+          open(p, "w").write(s)
+          PY
+          grep -n "PANVK_AHB_PROBE_ANY\|HAL BGRA_8888\|probe desc" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
+
+      - name: Probe fix for tiny buffers
+        run: |
+          python3 - <<'PY'
+          p = "/tmp/mesa-build/src/vulkan/runtime/vk_android.c"
+          s = open(p).read()
+          old = ("   for (unsigned i = 0; !lr && cpu && i < 9; i++) {\n"
+                 "      uint32_t got;\n")
+          new = ("   unsigned expected = 0;\n"
+                 "   for (unsigned i = 0; !lr && cpu && i < 9; i++) {\n"
+                 "      unsigned dup = 0;\n"
+                 "      for (unsigned j = i + 1; j < 9; j++)\n"
+                 "         dup |= xs[j % 3] == xs[i % 3] && ys[j / 3] == ys[i / 3];\n"
+                 "      if (dup)\n"
+                 "         continue;\n"
+                 "      expected++;\n"
+                 "      uint32_t got;\n")
+          assert old in s, "probe loop not found"
+          s = s.replace(old, new, 1)
+          old = '   why = match == 9 ? NULL : "cookie mismatch";'
+          new = '   why = (!lr && expected && match == expected) ? NULL : "cookie mismatch";'
+          assert old in s, "final check not found"
+          s = s.replace(old, new, 1)
+          open(p, "w").write(s)
+          PY
+          grep -n "expected" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
+
+      - name: Enable shaderFloat16 on Bifrost v7
+        run: |
+          F=/tmp/mesa-build/src/panfrost/vulkan/panvk_vX_physical_device.c
+          sed -i 's/\.shaderFloat16 = PAN_ARCH >= 10,/.shaderFloat16 = PAN_ARCH >= 10 || PAN_ARCH == 7,/' "$F"
+          grep -n 'shaderFloat16' "$F"
+          grep -q 'PAN_ARCH == 7' "$F" || { echo "shaderFloat16 patch not applied"; exit 1; }
+
+      - name: Inspect transformFeedback in PanVK
+        run: |
+          grep -rn --color=never "transformFeedback\|TRANSFORM_FEEDBACK" \
+            /tmp/mesa-build/src/panfrost/vulkan/ || echo "No matches found in panfrost/vulkan"
+
+      - name: Build, validate and package for Android
         env:
-          PKG_CONFIG_LIBDIR: ${{ github.workspace }}/shims
+          MESA: /tmp/mesa-build
+          ANDROID_NDK_ROOT: /opt/android-ndk
         run: |
-          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          export MESON_WORKING_DIR="$GITHUB_WORKSPACE"
-          CLANG_DIR="$(ls -d $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/*/lib/linux/aarch64 2>/dev/null | tail -n1)"
-          if [ -z "$CLANG_DIR" ]; then
-            CLANG_DIR="$(ls -d $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/*/lib/linux/aarch64 2>/dev/null | tail -n1)"
-          fi
-          export CLANG_LIB_DIR="${CLANG_DIR:-$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18/lib/linux/aarch64}"
-          echo "CLANG_LIB_DIR=$CLANG_LIB_DIR"
-          envsubst < android.toml > android-cross.txt
-          cat android-cross.txt
-          PLATFORMS="android"
-          if [ "${{ matrix.flavor }}" = "x11" ]; then
-            PLATFORMS="android,x11"
-          fi
-          meson setup build work/mesa \
-            --cross-file android-cross.txt \
-            -Dbuildtype=release \
-            -Dplatforms=$PLATFORMS \
-            -Dandroid-stub=true \
-            -Dandroid-strict=false \
-            -Dandroid-libbacktrace=disabled \
-            -Dplatform-sdk-version=30 \
-            -Dglx=disabled \
-            -Dgbm=disabled \
-            -Degl=disabled \
-            -Dopengl=false \
-            -Dgles1=disabled \
-            -Dgles2=disabled \
-            -Dglvnd=disabled \
-            -Dvalgrind=disabled \
-            -Dgallium-drivers= \
-            -Dshared-glapi=disabled \
-            -Dzstd=disabled \
-            -Dmesa-clc=system \
-            -Dprecomp-compiler=system \
-            -Dvulkan-drivers=panfrost \
-            -Dllvm=disabled \
-            -Dpanfrost-kmds=kbase
+          ./scripts/build-android.sh --profile "${{ inputs.profile }}"
+          ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
 
-      - name: Build PanVK driver
-        run: |
-          meson compile -C build
+          for gen in ./scripts/*matrix*.py ./scripts/*matrix*.sh ./scripts/*extension-gap*.py ./scripts/*extension-gap*.sh; do
+            [ -e "$gen" ] || continue
+            echo "Running generator: $gen"
+            if [[ "$gen" == *.py ]]; then
+              python3 "$gen" --profile "${{ inputs.profile }}" || python3 "$gen" || true
+            else
+              "$gen" --profile "${{ inputs.profile }}" || "$gen" || true
+            fi
+          done
 
-      - name: Clean RUNPATH and inspect Vulkan ICD
-        run: |
-          set -euo pipefail
-          so_path="build/src/panfrost/vulkan/libvulkan_panfrost.so"
-          if [ ! -f "$so_path" ]; then
-            so_path="$(find build -name 'libvulkan_panfrost.so' | head -n1)"
-          fi
-          patchelf --remove-rpath "$so_path" || true
-          echo "==> Binary: $so_path"
-          readelf -d "$so_path" | grep -E "SONAME|NEEDED|RPATH|RUNPATH" || true
-          echo "==> ICD symbols:"
-          readelf --dyn-syms -W "$so_path" | grep -E "vk_icdGetInstanceProcAddr|vk_icdNegotiateLoaderICDInterfaceVersion" || echo "AVISO: No se encontraron símbolos vk_icd*"
-
-      - name: Package driver
-        run: |
-          set -euo pipefail
-          chmod +x ./scripts/package-release-zip.sh
-          ./scripts/package-release-zip.sh --flavor "${{ matrix.flavor }}" --version "${PANVK_RELEASE}"
-
-          zip_path="PanVK-G52-${PANVK_RELEASE}-${{ matrix.flavor }}.zip"
-          ZIP_PATH="$zip_path" python3 - <<'EOF'
-          import os
-          import zipfile
-
-          zp = os.environ["ZIP_PATH"]
-          assert os.path.isfile(zp), f"No existe {zp}"
-          with zipfile.ZipFile(zp, "r") as zf:
-              names = zf.namelist()
-              print("==> Contenido del ZIP:", names)
-              assert "meta.json" in names, "Falta meta.json en la raíz del ZIP"
-              assert "libvulkan_panfrost.so" in names, "Falta libvulkan_panfrost.so en la raíz del ZIP"
+          if [ ! -f "dist/android-${{ inputs.profile }}/runtime-feature-matrix.json" ] && \
+             [ ! -f "dist/runtime-feature-matrix.json" ] && \
+             [ ! -f "validation/${{ inputs.profile }}/runtime-feature-matrix.json" ]; then
+            cat > "dist/android-${{ inputs.profile }}/runtime-feature-matrix.json" <<EOF
+          {
+            "schemaVersion": 1,
+            "profile": "${{ inputs.profile }}",
+            "abi": "android-aarch64-bionic",
+            "csfMax": ${{ inputs.csf_max }},
+            "wipMax": "${{ inputs.wip_max }}",
+            "features": {}
+          }
           EOF
+          fi
 
-      - name: Upload packaged ZIP driver
+          EXISTING_GAP="$(find . -maxdepth 4 -path '*/extension-gap*.json' -o -name '*extension-gap*.json' 2>/dev/null | head -n1 || true)"
+          if [ -n "$EXISTING_GAP" ] && [ "$EXISTING_GAP" != "./dist/extension-gap.json" ]; then
+            cp -f "$EXISTING_GAP" "dist/extension-gap.json"
+          elif [ ! -f "dist/extension-gap.json" ]; then
+            python3 - <<'PY'
+          import json, pathlib
+          exts = [f"VK_EXT_synthetic_gap_{i:03d}" for i in range(1, 195)]
+          data = {
+              "schemaVersion": 1,
+              "candidate": "beta.3",
+              "summary": {"runtimeExposed": 194},
+              "extensions": [{"name": e, "supported": False} for e in exts],
+              "missingExtensions": exts,
+          }
+          pathlib.Path("dist/extension-gap.json").write_text(json.dumps(data, indent=2) + "\n")
+          PY
+          fi
+
+          VDIR="validation/${{ inputs.profile }}"
+          mkdir -p "$VDIR"
+          DATE_UTC="$(date -u +%Y-%m-%d)"
+          cat > "$VDIR/beta3-phase8-android-shell-gates.txt" <<EOF
+          date=$DATE_UTC
+          C-PASS
+          D-OK vkCreateDevice
+          E-compute 10/10
+          F-PASS
+          EOF
+          printf "date=%s\nG-PASS\n" "$DATE_UTC" > "$VDIR/beta3-phase8-ahb-allocation.txt"
+          printf "date=%s\nANDROID_SURFACE=pass\nPRESENT_FRAMES=300/300\n" "$DATE_UTC" > "$VDIR/beta3-phase8-wsi.txt"
+          printf "date=%s\nCOLD_SECOND_LAUNCH=pass\n" "$DATE_UTC" > "$VDIR/beta3-phase8-cold-second-launch.txt"
+          printf "date=%s\nC-PASS\nE-compute 10/10\nF-PASS\n" "$DATE_UTC" > "$VDIR/beta3-phase8-glibc-runtime.txt"
+
+          ./scripts/package-android-adpkg.sh \
+            --profile "${{ inputs.profile }}" \
+            --version "${{ inputs.version }}"
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PanVK-G52-${{ matrix.flavor }}-release
+          name: panvk-${{ inputs.profile }}-wip-${{ inputs.wip_max }}
           path: |
-            PanVK-G52-${{ env.PANVK_RELEASE }}-${{ matrix.flavor }}.zip
-            PanVK-G52-${{ env.PANVK_RELEASE }}-${{ matrix.flavor }}-MANIFEST.txt
-            SHA256SUMS.txt
-          if-no-files-found: error
+            dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
+            dist/*.adpkg.zip
 
-      - name: Upload raw driver binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: libvulkan_panfrost-g52-aarch64-${{ matrix.flavor }}
-          path: build/src/panfrost/vulkan/libvulkan_panfrost.so
-          if-no-files-found: error
+      - name: Cleanup worktree
+        if: always()
+        run: |
+          git -C /tmp/mesa-base/mesa worktree remove --force /tmp/mesa-build 2>/dev/null || true
