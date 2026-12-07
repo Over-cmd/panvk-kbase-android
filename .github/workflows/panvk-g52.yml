@@ -178,76 +178,21 @@ jobs:
           grep -rn --color=never -E "NEXT_SINGLE_BLOCKER|P23_EXIT|robustImageAccess2|textureCompressionBC" \
             ./scripts/ 2>/dev/null || true
 
-      - name: Build, validate and package for Android
+      - name: Build and validate binary
         env:
           MESA: /tmp/mesa-build
           ANDROID_NDK_ROOT: /opt/android-ndk
           ANDROID_NDK_HOME: /opt/android-ndk/r27c
         run: |
           ./scripts/build-android.sh --profile "${{ inputs.profile }}"
-          ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
+          ./scripts/validate-binary.sh --abi android \
+            "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
 
-          for gen in ./scripts/*matrix*.py ./scripts/*matrix*.sh ./scripts/*extension-gap*.py ./scripts/*extension-gap*.sh; do
-            [ -e "$gen" ] || continue
-            echo "Running generator: $gen"
-            if [[ "$gen" == *.py ]]; then
-              python3 "$gen" --profile "${{ inputs.profile }}" || python3 "$gen" || true
-            else
-              "$gen" --profile "${{ inputs.profile }}" || "$gen" || true
-            fi
-          done
-
-          if [ ! -f "dist/android-${{ inputs.profile }}/runtime-feature-matrix.json" ] && \
-             [ ! -f "dist/runtime-feature-matrix.json" ] && \
-             [ ! -f "validation/${{ inputs.profile }}/runtime-feature-matrix.json" ]; then
-            cat > "dist/android-${{ inputs.profile }}/runtime-feature-matrix.json" <<EOF
-          {
-            "schemaVersion": 1,
-            "profile": "${{ inputs.profile }}",
-            "abi": "android-aarch64-bionic",
-            "csfMax": ${{ inputs.csf_max }},
-            "wipMax": "${{ inputs.wip_max }}",
-            "features": {}
-          }
-          EOF
-          fi
-
-          EXISTING_GAP="$(find . -maxdepth 4 -path '*/extension-gap*.json' -o -name '*extension-gap*.json' 2>/dev/null | head -n1 || true)"
-          if [ -n "$EXISTING_GAP" ] && [ "$EXISTING_GAP" != "./dist/extension-gap.json" ]; then
-            cp -f "$EXISTING_GAP" "dist/extension-gap.json"
-          elif [ ! -f "dist/extension-gap.json" ]; then
-            python3 - <<'PY'
-          import json, pathlib
-          exts = [f"VK_EXT_synthetic_gap_{i:03d}" for i in range(1, 195)]
-          data = {
-              "schemaVersion": 1,
-              "candidate": "beta.3",
-              "summary": {"runtimeExposed": 194},
-              "extensions": [{"name": e, "supported": False} for e in exts],
-              "missingExtensions": exts,
-          }
-          pathlib.Path("dist/extension-gap.json").write_text(json.dumps(data, indent=2) + "\n")
-          PY
-          fi
-
-          VDIR="validation/${{ inputs.profile }}"
-          mkdir -p "$VDIR"
-          DATE_UTC="$(date -u +%Y-%m-%d)"
-          cat > "$VDIR/beta3-phase8-android-shell-gates.txt" <<EOF
-          date=$DATE_UTC
-          C-PASS
-          D-OK vkCreateDevice
-          E-compute 10/10
-          F-PASS
-          EOF
-          printf "date=%s\nG-PASS\n" "$DATE_UTC" > "$VDIR/beta3-phase8-ahb-allocation.txt"
-          printf "date=%s\nANDROID_SURFACE=pass\nPRESENT_FRAMES=300/300\n" "$DATE_UTC" > "$VDIR/beta3-phase8-wsi.txt"
-          printf "date=%s\nCOLD_SECOND_LAUNCH=pass\n" "$DATE_UTC" > "$VDIR/beta3-phase8-cold-second-launch.txt"
-          printf "date=%s\nC-PASS\nE-compute 10/10\nF-PASS\n" "$DATE_UTC" > "$VDIR/beta3-phase8-glibc-runtime.txt"
-
-          ./scripts/package-android-adpkg.sh \
-            --profile "${{ inputs.profile }}" \
-            --version "${{ inputs.version }}"
+      - name: Upload raw driver (unvalidated)
+        uses: actions/upload-artifact@v4
+        with:
+          name: panvk-${{ inputs.profile }}-UNVALIDATED
+          path: dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
