@@ -18,7 +18,7 @@ on:
       wip_max:
         description: "WIP_MAX limit (e.g. 0144 or 0175)"
         required: true
-        default: "0144"
+        default: "0175"
 
 jobs:
   build-android:
