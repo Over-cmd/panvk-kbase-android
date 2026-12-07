@@ -2070,6 +2070,10 @@ wsi_signal_semaphore_for_image(struct vk_device *device,
 
    vk_semaphore_reset_temporary(device, semaphore);
 
+      if (chain->image_info.create.sType == 0)
+      return vk_sync_create(device, &vk_sync_dummy_type, 0, 0,
+                            &semaphore->temporary);
+
 #ifdef HAVE_LIBDRM
    VkResult result = chain->image_info.explicit_sync ?
       wsi_create_sync_for_image_syncobj(chain, image,
@@ -2099,6 +2103,10 @@ wsi_signal_fence_for_image(struct vk_device *device,
    VK_FROM_HANDLE(vk_fence, fence, _fence);
 
    vk_fence_reset_temporary(device, fence);
+
+      if (chain->image_info.create.sType == 0)
+      return vk_sync_create(device, &vk_sync_dummy_type, 0, 0,
+                            &fence->temporary);
 
 #ifdef HAVE_LIBDRM
    VkResult result = chain->image_info.explicit_sync ?
