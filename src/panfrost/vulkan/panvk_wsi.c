@@ -776,7 +776,7 @@ panvk_wsi_init(struct panvk_physical_device *physical_device)
 
    physical_device->vk.wsi_device = &physical_device->wsi_device;
 
-   fprintf(stderr, "[PANVK_DBG] panvk-wsi build=2026-12-07a uses_kbase=%d kbase_dmabuf=%d sw=%d\n",
+   fprintf(stderr, "[PANVK_DBG] panvk-wsi build=2026-12-07b uses_kbase=%d kbase_dmabuf=%d sw=%d\n",
            uses_kbase, kbase_dmabuf, physical_device->wsi_device.sw);
    fflush(stderr);
 
