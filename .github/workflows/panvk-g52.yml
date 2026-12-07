@@ -72,6 +72,11 @@ jobs:
           sudo mv /tmp/ndk-extract/android-ndk-r27c/* /opt/android-ndk/r27c/
           rm -rf /tmp/ndk.zip /tmp/ndk-extract
 
+      - name: Link /opt/android-sdk/ndk for compatibility
+        run: |
+          sudo mkdir -p /opt/android-sdk
+          sudo ln -sfn /opt/android-ndk/r27c /opt/android-sdk/ndk
+
       - name: Prepare patched Mesa tree from sources.lock
         run: |
           chmod +x ./scripts/*.sh
@@ -163,6 +168,7 @@ jobs:
         env:
           MESA: /tmp/mesa-build
           ANDROID_NDK_ROOT: /opt/android-ndk
+          ANDROID_NDK_HOME: /opt/android-ndk/r27c
         run: |
           ./scripts/build-android.sh --profile "${{ inputs.profile }}"
           ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
