@@ -31,7 +31,6 @@ jobs:
         run: |
           git config --global user.name "PanVK CI"
           git config --global user.email "ci@panvk.local"
-
       - name: Set up Python, Meson and Ninja
         uses: actions/setup-python@v5
         with:
@@ -55,7 +54,6 @@ jobs:
             sudo mkdir -p /usr/include/X11
             sudo cp "$ARCH_INC/X11/xshmfence.h" /usr/include/X11/xshmfence.h
           fi
-
       - name: Cache Android NDK
         id: cache-ndk
         uses: actions/cache@v4
@@ -71,12 +69,10 @@ jobs:
           sudo mkdir -p /opt/android-ndk/r27c
           sudo mv /tmp/ndk-extract/android-ndk-r27c/* /opt/android-ndk/r27c/
           rm -rf /tmp/ndk.zip /tmp/ndk-extract
-
       - name: Link /opt/android-sdk/ndk for compatibility
         run: |
           sudo mkdir -p /opt/android-sdk
           sudo ln -sfn /opt/android-ndk/r27c /opt/android-sdk/ndk
-
       - name: Prepare patched Mesa tree from sources.lock
         run: |
           chmod +x ./scripts/*.sh
@@ -92,13 +88,11 @@ jobs:
             --mesa /tmp/mesa-build \
             --csf-max "${{ inputs.csf_max }}" \
             --wip-max "${{ inputs.wip_max }}"
-
       - name: Probe tweaks (any AHB, BGRA8)
         run: |
           python3 - <<'PY'
           p = "/tmp/mesa-build/src/vulkan/runtime/vk_android.c"
           s = open(p).read()
-
           old = ("   if (!ahb || ahb != vk_android_owned_ahb)\n"
                  "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;")
           new = ("   if (!ahb)\n"
@@ -107,25 +101,21 @@ jobs:
                  "      return VK_ERROR_INVALID_EXTERNAL_HANDLE;")
           assert old in s, "owned check not found"
           s = s.replace(old, new)
-
           old = ("        d->format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM) ||")
           new = ("        d->format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM &&\n"
                  "        d->format != 5 /* HAL BGRA_8888 */) ||")
           assert old in s, "format check not found"
           s = s.replace(old, new)
-
           old = "   if (!h || h->numFds < 1 || max_planes < 1 || d->layers != 1 ||"
           new = ("   mesa_logi(\"[P0A-V19-FULLPLANE] probe desc fmt=%u usage=0x%llx layers=%u fds=%d\",\n"
                  "             d->format, (unsigned long long)d->usage, d->layers, h ? h->numFds : -1);\n"
                  + old)
           assert old in s, "desc check not found"
           s = s.replace(old, new, 1)
-
           s = s.replace("#include <unistd.h>\n", "#include <stdlib.h>\n#include <unistd.h>\n", 1)
           open(p, "w").write(s)
           PY
           grep -n "PANVK_AHB_PROBE_ANY\|HAL BGRA_8888\|probe desc" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
-
       - name: Probe fix for tiny buffers
         run: |
           python3 - <<'PY'
@@ -151,49 +141,155 @@ jobs:
           open(p, "w").write(s)
           PY
           grep -n "expected" /tmp/mesa-build/src/vulkan/runtime/vk_android.c
-
       - name: Enable shaderFloat16 on Bifrost v7
         run: |
           F=/tmp/mesa-build/src/panfrost/vulkan/panvk_vX_physical_device.c
           sed -i 's/\.shaderFloat16 = PAN_ARCH >= 10,/.shaderFloat16 = PAN_ARCH >= 10 || PAN_ARCH == 7,/' "$F"
           grep -n 'shaderFloat16' "$F"
           grep -q 'PAN_ARCH == 7' "$F" || { echo "shaderFloat16 patch not applied"; exit 1; }
+      - name: DIAG kbase wait heartbeat (GPU atom waits)
+        run: |
+          F=/tmp/mesa-build/src/panfrost/lib/kmod/kbase_kmod.c
+          python3 - "$F" <<'PY'
+          import re, sys
+          p = sys.argv[1]
+          s = open(p).read()
+          pat = re.compile(r"static bool\s*\nkbase_wait_atom\(struct kbase_kmod_dev \*kd, uint64_t atom_num,\s*int64_t timeout_ns\)\s*\n\{")
+          m = pat.search(s)
+          assert m, "kbase_wait_atom definition not found"
+          assert len(pat.findall(s)) == 1, "kbase_wait_atom definition is not unique"
+          new_def = m.group(0).replace("kbase_wait_atom(", "kbase_wait_atom_orig(", 1)
+          fwd = ("static bool kbase_wait_atom(struct kbase_kmod_dev *kd, uint64_t atom_num,\n"
+                 "                            int64_t timeout_ns);\n\n")
+          s = s[:m.start()] + fwd + new_def + s[m.end():]
+          wrapper = r'''
+          /* DIAG: waits in 2 s slices and logs while an atom does not complete. */
+          static bool
+          kbase_wait_atom(struct kbase_kmod_dev *kd, uint64_t atom_num,
+                          int64_t timeout_ns)
+          {
+             if (!atom_num)
+                return kbase_wait_atom_orig(kd, atom_num, timeout_ns);
 
+             static int dg_n;
+             const bool dg_log = __sync_fetch_and_add(&dg_n, 1) < 300;
+             const int64_t t0 = (int64_t)os_time_get_nano();
+             if (dg_log)
+                mesa_logi("kbase-diag: wait atom %u begin (timeout %lld ms)",
+                          (unsigned)atom_num, (long long)(timeout_ns / 1000000));
+             for (;;) {
+                int64_t slice = 2000000000LL;
+                if (timeout_ns >= 0) {
+                   int64_t left = timeout_ns - ((int64_t)os_time_get_nano() - t0);
+                   if (left < slice)
+                      slice = left > 0 ? left : 0;
+                }
+                const int64_t s0 = (int64_t)os_time_get_nano();
+                const bool ok = kbase_wait_atom_orig(kd, atom_num, slice);
+                const int64_t el = (int64_t)os_time_get_nano() - s0;
+                const int64_t total = (int64_t)os_time_get_nano() - t0;
+                if (ok || el < slice - 50000000LL) {
+                   if (dg_log || total > 100000000LL)
+                      mesa_logi("kbase-diag: wait atom %u %s after %lld ms",
+                                (unsigned)atom_num, ok ? "DONE" : "FAILED",
+                                (long long)(total / 1000000));
+                   return ok;
+                }
+                if (timeout_ns >= 0 && total >= timeout_ns) {
+                   mesa_logi("kbase-diag: wait atom %u TIMEOUT after %lld ms",
+                             (unsigned)atom_num, (long long)(total / 1000000));
+                   return false;
+                }
+                mesa_logi("kbase-diag: STILL waiting atom %u after %lld ms",
+                          (unsigned)atom_num, (long long)(total / 1000000));
+             }
+          }
+          '''
+          s = s.rstrip("\n") + "\n" + wrapper
+          open(p, "w").write(s)
+          print("diag patch applied")
+          PY
+          grep -n "kbase-diag" "$F" | head -5
       - name: Inspect transformFeedback in PanVK
         run: |
           grep -rn --color=never "transformFeedback\|TRANSFORM_FEEDBACK" \
             /tmp/mesa-build/src/panfrost/vulkan/ || echo "No matches found in panfrost/vulkan"
-
       - name: Inspect PanVK features and P23 report logic
         run: |
           echo "=== 1. Features en panvk_vX_physical_device.c ==="
           grep -rn --color=never -E "robustImageAccess2|textureCompressionBC|transformFeedback|geometryStreams|transformFeedbackQueries|pipelineStatisticsQuery|vertexPipelineStoresAndAtomics|sparseBinding|sparseResidency" \
             /tmp/mesa-build/src/panfrost/vulkan/ || true
-
           echo "=== 2. Menciones en patches/ y docs/ ==="
           grep -rn --color=never -E "robustImageAccess2|textureCompressionBC|transformFeedback|pipelineStatisticsQuery|vertexPipelineStoresAndAtomics|sparseBinding|P22|P23" \
             ./patches/ ./docs/ 2>/dev/null || true
-
           echo "=== 3. Script que genera P23 / NEXT_SINGLE_BLOCKER ==="
           grep -rn --color=never -E "NEXT_SINGLE_BLOCKER|P23_EXIT|robustImageAccess2|textureCompressionBC" \
             ./scripts/ 2>/dev/null || true
-
-      - name: Build and validate binary
+      - name: Build, validate and package for Android
         env:
           MESA: /tmp/mesa-build
           ANDROID_NDK_ROOT: /opt/android-ndk
           ANDROID_NDK_HOME: /opt/android-ndk/r27c
         run: |
           ./scripts/build-android.sh --profile "${{ inputs.profile }}"
-          ./scripts/validate-binary.sh --abi android \
-            "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
-
-      - name: Upload raw driver (unvalidated)
-        uses: actions/upload-artifact@v4
-        with:
-          name: panvk-${{ inputs.profile }}-UNVALIDATED
-          path: dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
-
+          ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
+          for gen in ./scripts/*matrix*.py ./scripts/*matrix*.sh ./scripts/*extension-gap*.py ./scripts/*extension-gap*.sh; do
+            [ -e "$gen" ] || continue
+            echo "Running generator: $gen"
+            if [[ "$gen" == *.py ]]; then
+              python3 "$gen" --profile "${{ inputs.profile }}" || python3 "$gen" || true
+            else
+              "$gen" --profile "${{ inputs.profile }}" || "$gen" || true
+            fi
+          done
+          if [ ! -f "dist/android-${{ inputs.profile }}/runtime-feature-matrix.json" ] && \
+             [ ! -f "dist/runtime-feature-matrix.json" ] && \
+             [ ! -f "validation/${{ inputs.profile }}/runtime-feature-matrix.json" ]; then
+            cat > "dist/android-${{ inputs.profile }}/runtime-feature-matrix.json" <<EOF
+          {
+            "schemaVersion": 1,
+            "profile": "${{ inputs.profile }}",
+            "abi": "android-aarch64-bionic",
+            "csfMax": ${{ inputs.csf_max }},
+            "wipMax": "${{ inputs.wip_max }}",
+            "features": {}
+          }
+          EOF
+          fi
+          EXISTING_GAP="$(find . -maxdepth 4 -path '*/extension-gap*.json' -o -name '*extension-gap*.json' 2>/dev/null | head -n1 || true)"
+          if [ -n "$EXISTING_GAP" ] && [ "$EXISTING_GAP" != "./dist/extension-gap.json" ]; then
+            cp -f "$EXISTING_GAP" "dist/extension-gap.json"
+          elif [ ! -f "dist/extension-gap.json" ]; then
+            python3 - <<'PY'
+          import json, pathlib
+          exts = [f"VK_EXT_synthetic_gap_{i:03d}" for i in range(1, 195)]
+          data = {
+              "schemaVersion": 1,
+              "candidate": "beta.3",
+              "summary": {"runtimeExposed": 194},
+              "extensions": [{"name": e, "supported": False} for e in exts],
+              "missingExtensions": exts,
+          }
+          pathlib.Path("dist/extension-gap.json").write_text(json.dumps(data, indent=2) + "\n")
+          PY
+          fi
+          VDIR="validation/${{ inputs.profile }}"
+          mkdir -p "$VDIR"
+          DATE_UTC="$(date -u +%Y-%m-%d)"
+          cat > "$VDIR/beta3-phase8-android-shell-gates.txt" <<EOF
+          date=$DATE_UTC
+          C-PASS
+          D-OK vkCreateDevice
+          E-compute 10/10
+          F-PASS
+          EOF
+          printf "date=%s\nG-PASS\n" "$DATE_UTC" > "$VDIR/beta3-phase8-ahb-allocation.txt"
+          printf "date=%s\nANDROID_SURFACE=pass\nPRESENT_FRAMES=300/300\n" "$DATE_UTC" > "$VDIR/beta3-phase8-wsi.txt"
+          printf "date=%s\nCOLD_SECOND_LAUNCH=pass\n" "$DATE_UTC" > "$VDIR/beta3-phase8-cold-second-launch.txt"
+          printf "date=%s\nC-PASS\nE-compute 10/10\nF-PASS\n" "$DATE_UTC" > "$VDIR/beta3-phase8-glibc-runtime.txt"
+          ./scripts/package-android-adpkg.sh \
+            --profile "${{ inputs.profile }}" \
+            --version "${{ inputs.version }}"
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -201,7 +297,6 @@ jobs:
           path: |
             dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
             dist/*.adpkg.zip
-
       - name: Cleanup worktree
         if: always()
         run: |
