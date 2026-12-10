@@ -210,6 +210,62 @@ jobs:
           print("diag patch applied")
           PY
           grep -n "kbase-diag" "$F" | head -5
+      - name: DIAG WSI present/acquire enter-exit log
+        run: |
+          python3 - /tmp/mesa-build <<'PY'
+          import re, sys
+          root = sys.argv[1]
+          helper = r'''/* DIAG: enter/exit logging (added by CI step) */
+          #include "util/log.h"
+          #include "util/os_time.h"
+          struct dg_scope { const char *name; int64_t t0; int on; };
+          static inline struct dg_scope
+          dg_scope_enter(const char *name)
+          {
+             static int dg_n;
+             struct dg_scope s = { name, (int64_t)os_time_get_nano(),
+                                   __sync_fetch_and_add(&dg_n, 1) < 400 };
+             if (s.on)
+                mesa_logi("wsi-diag: %s ENTER", name);
+             return s;
+          }
+          static inline void
+          dg_scope_exit(struct dg_scope *s)
+          {
+             if (s->on)
+                mesa_logi("wsi-diag: %s EXIT after %lld ms", s->name,
+                          (long long)(((int64_t)os_time_get_nano() - s->t0) / 1000000));
+          }
+          '''
+          targets = {
+              "src/vulkan/wsi/wsi_common.c": ["wsi_common_queue_present",
+                                              "wsi_common_acquire_next_image2"],
+              "src/vulkan/wsi/wsi_common_x11.c": ["x11_acquire_next_image",
+                                                  "x11_queue_present"],
+          }
+          total = 0
+          for rel, names in targets.items():
+              p = root.rstrip("/") + "/" + rel
+              s = open(p).read()
+              done = []
+              for name in names:
+                  pat = re.compile(r"(?m)^" + re.escape(name) + r"\s*\([^{};]*\)\s*\{")
+                  ms = list(pat.finditer(s))
+                  if len(ms) != 1:
+                      print("diag: SKIP %s in %s (matches: %d)" % (name, rel, len(ms)))
+                      continue
+                  m = ms[0]
+                  inj = ('\n   struct dg_scope dg_s __attribute__((cleanup(dg_scope_exit))) = '
+                         'dg_scope_enter("%s");' % name)
+                  s = s[:m.end()] + inj + s[m.end():]
+                  done.append(name)
+              if done:
+                  s = helper + "\n" + s
+                  open(p, "w").write(s)
+                  total += len(done)
+                  print("diag: patched %s in %s" % (", ".join(done), rel))
+          assert total > 0, "no WSI function could be instrumented"
+          PY
       - name: Inspect transformFeedback in PanVK
         run: |
           grep -rn --color=never "transformFeedback\|TRANSFORM_FEEDBACK" \
