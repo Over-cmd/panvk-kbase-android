@@ -19,6 +19,10 @@ on:
         description: "WIP_MAX limit (e.g. 0144 or 0175)"
         required: true
         default: "0175"
+      hidl_mapper4:
+        description: "Enable HIDL IMapper@4.0 (-DPANVK_GRALLOC_HIDL_MAPPER4)"
+        required: false
+        default: "true"
 
 jobs:
   build-android:
@@ -347,6 +351,7 @@ jobs:
           MESA: /tmp/mesa-build
           ANDROID_NDK_ROOT: /opt/android-ndk
           ANDROID_NDK_HOME: /opt/android-ndk/r27c
+          PANVK_HIDL_MAPPER4: ${{ inputs.hidl_mapper4 }}
         run: |
           ./scripts/build-android.sh --profile "${{ inputs.profile }}"
           ./scripts/validate-binary.sh --abi android "dist/android-${{ inputs.profile }}/libvulkan_panfrost.so"
