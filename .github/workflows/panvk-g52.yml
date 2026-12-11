@@ -80,7 +80,20 @@ jobs:
       - name: Prepare patched Mesa tree from sources.lock
         run: |
           chmod +x ./scripts/*.sh
-          ./scripts/fetch-mesa.sh /tmp/mesa-base
+          attempt=1
+          max_attempts=4
+          until ./scripts/fetch-mesa.sh /tmp/mesa-base; do
+            rc=$?
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "fetch-mesa.sh failed after $max_attempts attempts (exit $rc)" >&2
+              exit "$rc"
+            fi
+            sleep_s=$((attempt * 10))
+            echo "fetch-mesa.sh attempt $attempt/$max_attempts failed (exit $rc); cleaning /tmp/mesa-base and retrying in ${sleep_s}s..." >&2
+            rm -rf /tmp/mesa-base
+            sleep "$sleep_s"
+            attempt=$((attempt + 1))
+          done
           git -C /tmp/mesa-base/mesa worktree remove --force /tmp/mesa-build 2>/dev/null || true
           rm -rf /tmp/mesa-build
           LOCK_FILE="$(ls sources.lock Sources.lock 2>/dev/null | head -n1 || true)"
