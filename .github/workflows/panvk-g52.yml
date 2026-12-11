@@ -266,6 +266,67 @@ jobs:
                   print("diag: patched %s in %s" % (", ".join(done), rel))
           assert total > 0, "no WSI function could be instrumented"
           PY
+      - name: DIAG Vulkan runtime fence/semaphore/queue enter-exit log
+        run: |
+          python3 - /tmp/mesa-build <<'PY'
+          import re, sys
+          root = sys.argv[1]
+          helper = r'''/* DIAG: enter/exit logging (added by CI step) */
+          #include "util/log.h"
+          #include "util/os_time.h"
+          struct dg_scope { const char *name; int64_t t0; int on; };
+          static inline struct dg_scope
+          dg_scope_enter(const char *name)
+          {
+             static int dg_n;
+             struct dg_scope s = { name, (int64_t)os_time_get_nano(),
+                                   __sync_fetch_and_add(&dg_n, 1) < 400 };
+             if (s.on)
+                mesa_logi("api-diag: %s ENTER", name);
+             return s;
+          }
+          static inline void
+          dg_scope_exit(struct dg_scope *s)
+          {
+             if (s->on)
+                mesa_logi("api-diag: %s EXIT after %lld ms", s->name,
+                          (long long)(((int64_t)os_time_get_nano() - s->t0) / 1000000));
+          }
+          '''
+          targets = {
+              "src/vulkan/runtime/vk_fence.c": ["vk_common_WaitForFences",
+                                                "vk_common_GetFenceFdKHR",
+                                                "vk_common_ImportFenceFdKHR"],
+              "src/vulkan/runtime/vk_semaphore.c": ["vk_common_WaitSemaphores",
+                                                    "vk_common_GetSemaphoreFdKHR",
+                                                    "vk_common_ImportSemaphoreFdKHR"],
+              "src/vulkan/runtime/vk_queue.c": ["vk_common_QueueSubmit",
+                                                "vk_common_QueueWaitIdle"],
+              "src/vulkan/runtime/vk_device.c": ["vk_common_DeviceWaitIdle"],
+          }
+          total = 0
+          for rel, names in targets.items():
+              p = root.rstrip("/") + "/" + rel
+              s = open(p).read()
+              done = []
+              for name in names:
+                  pat = re.compile(r"(?m)^" + re.escape(name) + r"\s*\([^{};]*\)\s*\{")
+                  ms = list(pat.finditer(s))
+                  if len(ms) != 1:
+                      print("diag: SKIP %s in %s (matches: %d)" % (name, rel, len(ms)))
+                      continue
+                  m = ms[0]
+                  inj = ('\n   struct dg_scope dg_s __attribute__((cleanup(dg_scope_exit))) = '
+                         'dg_scope_enter("%s");' % name)
+                  s = s[:m.end()] + inj + s[m.end():]
+                  done.append(name)
+              if done:
+                  s = helper + "\n" + s
+                  open(p, "w").write(s)
+                  total += len(done)
+                  print("diag: patched %s in %s" % (", ".join(done), rel))
+          assert total > 0, "no runtime function could be instrumented"
+          PY
       - name: Inspect transformFeedback in PanVK
         run: |
           grep -rn --color=never "transformFeedback\|TRANSFORM_FEEDBACK" \
