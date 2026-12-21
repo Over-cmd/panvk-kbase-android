@@ -425,12 +425,51 @@ jobs:
           ./scripts/package-android-adpkg.sh \
             --profile "${{ inputs.profile }}" \
             --version "${{ inputs.version }}"
+
+      # NUEVO: Bannerlator borra /usr/share/vulkan/icd.d al actualizar el contenedor,
+      # así que el manifiesto ICD viaja dentro del artefacto.
+      - name: Add Vulkan ICD manifest to the artifact
+        run: |
+          DDIR="dist/android-${{ inputs.profile }}"
+          mkdir -p "$DDIR"
+          cat > "$DDIR/panvk_icd.aarch64.json" <<'EOF'
+          {
+              "file_format_version": "1.0.0",
+              "ICD": {
+                  "library_path": "/usr/lib/libvulkan_panfrost.so",
+                  "api_version": "1.3.0"
+              }
+          }
+          EOF
+          echo "--- ICD ---"
+          cat "$DDIR/panvk_icd.aarch64.json"
+
+      # NUEVO: script de instalación para restaurar .so + ICD en el contenedor.
+      - name: Add install script to the artifact
+        run: |
+          DDIR="dist/android-${{ inputs.profile }}"
+          cat > "$DDIR/install-in-container.sh" <<'EOF'
+          #!/system/bin/sh
+          # Ejecutar dentro del contenedor de Bannerlator (terminal).
+          set -e
+          SRC="$(dirname "$0")"
+          mkdir -p /usr/share/vulkan/icd.d
+          cp -f "$SRC/libvulkan_panfrost.so" /usr/lib/libvulkan_panfrost.so
+          cp -f "$SRC/panvk_icd.aarch64.json" /usr/share/vulkan/icd.d/panvk_icd.aarch64.json
+          chmod 755 /usr/lib/libvulkan_panfrost.so
+          echo "PanVK instalado. Para probarlo:"
+          echo "  VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/panvk_icd.aarch64.json"
+          EOF
+          chmod +x "$DDIR/install-in-container.sh"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: panvk-${{ inputs.profile }}-wip-${{ inputs.wip_max }}
           path: |
             dist/android-${{ inputs.profile }}/libvulkan_panfrost.so
+            dist/android-${{ inputs.profile }}/panvk_icd.aarch64.json
+            dist/android-${{ inputs.profile }}/install-in-container.sh
             dist/*.adpkg.zip
       - name: Cleanup worktree
         if: always()
